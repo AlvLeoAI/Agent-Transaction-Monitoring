@@ -189,6 +189,7 @@ def rule_possible_structuring(
     payments are not a split. The finding lists only the in-band payments.
     """
     limit = mandate.max_amount_per_transaction
+    # In-band sums change only on in-band payments; every qualifying run fires on its last one.
     if not in_structuring_band(tx.amount, limit):
         return []
     prior = [
