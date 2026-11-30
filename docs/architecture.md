@@ -52,7 +52,7 @@ calls. Each rule returns findings with a stable `RuleId`.
 | R3 | `payee_not_allowed` | counterparty not on the allow-list; an empty list denies everyone | high | escalate |
 | R4 | `per_tx_limit_exceeded` | amount above the per-transaction limit (equal is allowed) | high | escalate |
 | R5 | `period_limit_exceeded` | rolling spend over `period_seconds`, this transaction included, above the period limit | high | escalate |
-| R6 | `possible_structuring` | at least `STRUCTURING_MIN_TRANSACTIONS` (3) payments, each strictly under the per-transaction limit, total more than the period limit within one window | high | escalate |
+| R6 | `possible_structuring` | at least `STRUCTURING_MIN_TRANSACTIONS` (3) payments in one window, the current one included, each in the near-threshold band `[80%, 100%)` of the per-transaction limit (`STRUCTURING_BAND_MIN_PERCENT`, compared exactly in integers), whose in-band total is more than the period limit | high | escalate |
 
 - When R1 fires there is no mandate to measure against, so R2 to R6 are skipped.
 - The rolling window is `(initiated_at - period_seconds, initiated_at]` over prior
@@ -62,7 +62,10 @@ calls. Each rule returns findings with a stable `RuleId`.
   difference between two timestamps, which cannot overflow, and `period_seconds` is capped
   at 366 days.
 - R5 and R6 can fire together: R5 says the limit was crossed, R6 says it was crossed by
-  splitting. The structuring fixture triggers both on its sixth payment.
+  splitting. The structuring fixture triggers both on its sixth payment. R6 counts only
+  near-threshold payments, so a burst of small payments (velocity) or mid-sized payments
+  spread across payees (dispersion) fires R5 alone, and R6's finding lists only the in-band
+  payments.
 - Alert ids are deterministic (`alert:<rule_id>:<transaction_id>`), so re-evaluation is
   idempotent. When that would exceed the 128-character identifier limit, or when the
   transaction id itself starts with `sha256-`, the transaction id is replaced by its SHA-256

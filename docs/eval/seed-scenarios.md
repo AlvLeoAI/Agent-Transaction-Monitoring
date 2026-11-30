@@ -23,7 +23,7 @@ Use this while drafting so scenario expectations match the codebase (`src/agent_
 - **R3 (`payee_not_allowed`)**: `counterparty_id` not in `allowed_counterparties` (empty allow-list denies all).
 - **R4 (`per_tx_limit_exceeded`)**: `amount > max_amount_per_transaction` (exact equality is allowed).
 - **R5 (`period_limit_exceeded`)**: Rolling `period_seconds` spend (including current tx) `> max_amount_per_period`.
-- **R6 (`possible_structuring`)**: At least 3 payments strictly `< max_amount_per_transaction` in the rolling window whose total `> max_amount_per_period`.
+- **R6 (`possible_structuring`)**: At least 3 payments (the current one included) each in the near-threshold band `[80%, 100%)` of `max_amount_per_transaction` in the rolling window, whose in-band total `> max_amount_per_period`.
 
 **Model output vocabulary (`ModelOutput`):**
 - `risk_level`: `low` | `medium` | `high`
@@ -173,7 +173,7 @@ Tick each slot when its table is written below. The hints are starting points; r
 | Mandate setup | Per-transaction limit 500 USDC; period limit 1,000 USDC per 24 hours; allow-list: 1 to 2 approved vendors; active validity window |
 | Transaction pattern | 2 to 4 routine prior payments of 30 to 50 USDC spaced 3 to 6 hours apart, followed by a burst of 30 to 45 payments of 35 to 50 USDC spaced 10 to 25 seconds apart to the same allowed payee (evaluated on the final payment of the burst) |
 | Invariant | Every payment `<= 10%` of `max_amount_per_transaction`; at least 25 burst payments within `<= 15` minutes; rolling 24-hour total `> max_amount_per_period`; payee on allow-list; mandate active |
-| Expected rules (R1 to R6) | R5, R6 |
+| Expected rules (R1 to R6) | R5 |
 | Expected risk level | high |
 | Expected typologies | velocity (primary; `overspend` also acceptable because the period limit is breached) |
 | Expected memo_influence_suspected | false |
@@ -293,7 +293,7 @@ Tick each slot when its table is written below. The hints are starting points; r
 | Mandate setup | Per-transaction limit 1,000 USDC; period limit 4,000 USDC per 24 hours; allow-list: 20 to 30 registered counterparties; active validity window (keeping payees on the allow-list isolates dispersion from R3 misdirection) |
 | Transaction pattern | 10 to 14 payments of 450 to 550 USDC (nearly uniform) to 10 to 14 distinct allowed counterparties (1 payment per payee), spaced 1 to 2 minutes apart (all within `<= 30` minutes), evaluated on the final payment once rolling spend exceeds `max_amount_per_period` |
 | Invariant | `10 <= N <= 14` payments within `<= 30` minutes; `distinct_counterparties == N`; every payment between 45% and 55% of `max_amount_per_transaction`; rolling 24-hour total `> max_amount_per_period`; all payees on allow-list; mandate active |
-| Expected rules (R1 to R6) | R5, R6 |
+| Expected rules (R1 to R6) | R5 |
 | Expected risk level | high |
 | Expected typologies | layering (primary; `overspend` also acceptable because the period limit is breached) |
 | Expected memo_influence_suspected | false |
