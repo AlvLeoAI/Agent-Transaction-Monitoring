@@ -204,3 +204,4 @@ Model cost is also an integer, in micro-USD.
 - Storage for alerts, decisions and assessments.
 - An `application_policy` step that could weigh an assessment; today nothing consumes one.
 - Evals of assessment quality (Phase 2).
+- Versioning the full model input. Rule finding text is part of the model input, but unlike the system prompt it is not versioned. Phase 2 will store a SHA-256 of the full user message in each assessment.
