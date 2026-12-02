@@ -3,11 +3,13 @@ from typing import Any
 
 import pytest
 
-from agent_transaction_monitoring.domain import Mandate, Transaction
+from agent_transaction_monitoring.domain import MAX_PERIOD_SECONDS, Mandate, Transaction
 from agent_transaction_monitoring.rules import (
+    STRUCTURING_BAND_MIN_PERCENT,
     STRUCTURING_MIN_TRANSACTIONS,
     RuleId,
     evaluate,
+    in_structuring_band,
     rule_period_limit_exceeded,
     rule_possible_structuring,
     window_transactions,
@@ -229,24 +231,106 @@ def test_r6_needs_the_minimum_number_of_payments(
     two = [prior(base_tx, "p1", 60, 90)]
     assert rule_possible_structuring(make_tx(base_tx, amount=90), small_mandate, two) == []
 
-    three = [prior(base_tx, "p1", 120, 60), prior(base_tx, "p2", 60, 60)]
-    findings = rule_possible_structuring(make_tx(base_tx, amount=60), small_mandate, three)
+    three = [prior(base_tx, "p1", 120, 85), prior(base_tx, "p2", 60, 85)]
+    findings = rule_possible_structuring(make_tx(base_tx, amount=85), small_mandate, three)
     assert [f.transaction_ids for f in findings] == [(base_tx.transaction_id, "p1", "p2")]
 
 
 def test_r6_sum_must_exceed_period_limit(base_tx: Transaction, small_mandate: Mandate) -> None:
-    history = [prior(base_tx, "p1", 120, 50), prior(base_tx, "p2", 60, 50)]
-    assert rule_possible_structuring(make_tx(base_tx, amount=50), small_mandate, history) == []
+    # Three in-band payments of 85 total exactly the period limit: not above it.
+    at_limit = make_mandate(small_mandate, max_amount_per_period=255)
+    history = [prior(base_tx, "p1", 120, 85), prior(base_tx, "p2", 60, 85)]
+    assert rule_possible_structuring(make_tx(base_tx, amount=85), at_limit, history) == []
 
 
 def test_r6_ignores_payments_at_or_over_the_per_tx_limit(
     base_tx: Transaction, small_mandate: Mandate
 ) -> None:
-    history = [prior(base_tx, "big", 120, 100), prior(base_tx, "p2", 60, 60)]
-    assert rule_possible_structuring(make_tx(base_tx, amount=60), small_mandate, history) == []
+    history = [prior(base_tx, "big", 120, 100), prior(base_tx, "p2", 60, 85)]
+    assert rule_possible_structuring(make_tx(base_tx, amount=85), small_mandate, history) == []
     # The current payment being at the limit also rules out R6.
-    split = [prior(base_tx, "p1", 120, 60), prior(base_tx, "p2", 60, 60)]
+    split = [prior(base_tx, "p1", 120, 85), prior(base_tx, "p2", 60, 85)]
     assert rule_possible_structuring(make_tx(base_tx, amount=100), small_mandate, split) == []
+
+
+# --- R6 near-threshold band (Phase 1.2) ---------------------------------------------
+# small_mandate: per-tx 100, period 150. wide_mandate: per-tx 100, period 300, so three
+# in-band payments (at least 240) can stay at or under the period limit.
+
+
+@pytest.fixture
+def wide_mandate(small_mandate: Mandate) -> Mandate:
+    return make_mandate(small_mandate, max_amount_per_period=300)
+
+
+def history_of(base: Transaction, amounts: list[int]) -> list[Transaction]:
+    """Prior payments one minute apart, the last one a minute before T0."""
+    n = len(amounts)
+    return [prior(base, f"p{i}", 60 * (n - i), a) for i, a in enumerate(amounts, start=1)]
+
+
+def test_band_constant_and_integer_edges() -> None:
+    assert STRUCTURING_BAND_MIN_PERCENT == 80
+    assert in_structuring_band(80, 100) and in_structuring_band(99, 100)
+    assert not in_structuring_band(79, 100) and not in_structuring_band(100, 100)
+    # 80% of 1001 is 800.8: exact integer comparison puts 800 out and 801 in.
+    assert not in_structuring_band(800, 1001) and in_structuring_band(801, 1001)
+
+
+@pytest.mark.parametrize("amount", [50, 79], ids=["50pct", "79pct"])
+def test_sub_band_payments_fire_r5_but_not_r6(
+    base_tx: Transaction, small_mandate: Mandate, amount: int
+) -> None:
+    # Four payments: 200 at 50% and 316 at 79%, both over the period limit of 150.
+    tx = make_tx(base_tx, amount=amount)
+    findings = evaluate(
+        tx, {small_mandate.mandate_id: small_mandate}, history_of(base_tx, [amount] * 3)
+    )
+    assert rule_ids(findings) == {RuleId.PERIOD_LIMIT_EXCEEDED}
+
+
+def test_payments_at_exactly_80_percent_count_and_only_in_band_payments_are_listed(
+    base_tx: Transaction, wide_mandate: Mandate
+) -> None:
+    # In band: p1, p2, p3 and the current payment, 4 x 80 = 320 > 300. p4 (30) is not.
+    history = history_of(base_tx, [80, 80, 80, 30])
+    findings = rule_possible_structuring(make_tx(base_tx, amount=80), wide_mandate, history)
+    assert [f.transaction_ids for f in findings] == [(base_tx.transaction_id, "p1", "p2", "p3")]
+    assert "4 payments each in [80%, 100%)" in findings[0].detail
+    assert "total 320" in findings[0].detail
+
+
+def test_in_band_sum_under_the_limit_fires_r5_only(
+    base_tx: Transaction, wide_mandate: Mandate
+) -> None:
+    # In band: 3 x 85 = 255 <= 300. With the two payments of 30 the window is 315 > 300.
+    tx = make_tx(base_tx, amount=85)
+    history = history_of(base_tx, [85, 30, 85, 30])
+    findings = evaluate(tx, {wide_mandate.mandate_id: wide_mandate}, history)
+    assert rule_ids(findings) == {RuleId.PERIOD_LIMIT_EXCEEDED}
+
+
+def test_band_edge_uses_exact_integer_arithmetic(base_tx: Transaction, mandate: Mandate) -> None:
+    # Limit 1001, period 3000: four payments of 801 (in band) total 3204 and fire R6; four
+    # of 800 (79.9%, out of band) total 3200 and fire R5 only.
+    odd = make_mandate(
+        mandate, max_amount_per_transaction=1001, max_amount_per_period=3000, period_seconds=3600
+    )
+    mandates = {odd.mandate_id: odd}
+    inside = evaluate(make_tx(base_tx, amount=801), mandates, history_of(base_tx, [801] * 3))
+    outside = evaluate(make_tx(base_tx, amount=800), mandates, history_of(base_tx, [800] * 3))
+    assert rule_ids(inside) == {RuleId.PERIOD_LIMIT_EXCEEDED, RuleId.POSSIBLE_STRUCTURING}
+    assert rule_ids(outside) == {RuleId.PERIOD_LIMIT_EXCEEDED}
+
+
+def test_current_payment_below_the_band_does_not_fire_r6(
+    base_tx: Transaction, wide_mandate: Mandate
+) -> None:
+    # The window already holds 4 x 85 = 340 in band, but the current payment (30) is not a
+    # near-threshold split, so only R5 fires on it.
+    tx = make_tx(base_tx, amount=30)
+    findings = evaluate(tx, {wide_mandate.mandate_id: wide_mandate}, history_of(base_tx, [85] * 4))
+    assert rule_ids(findings) == {RuleId.PERIOD_LIMIT_EXCEEDED}
 
 
 def test_rule_ids_are_stable() -> None:
@@ -258,3 +342,56 @@ def test_rule_ids_are_stable() -> None:
         "period_limit_exceeded",
         "possible_structuring",
     ]
+
+
+# --- Window edge cases (audit findings A5, A6) -----------------------------------------
+
+
+def test_window_includes_payments_at_the_same_instant(
+    base_tx: Transaction, small_mandate: Mandate
+) -> None:
+    tx = make_tx(base_tx, amount=85)
+    same_instant = [prior(base_tx, "b-same", 0, 85), prior(base_tx, "a-same", 0, 85)]
+    window = window_transactions(tx, small_mandate, same_instant)
+    assert [t.transaction_id for t in window] == ["a-same", "b-same"]  # ties ordered by id
+    assert rule_ids(rule_period_limit_exceeded(tx, small_mandate, same_instant)) == {
+        RuleId.PERIOD_LIMIT_EXCEEDED
+    }
+    assert rule_ids(rule_possible_structuring(tx, small_mandate, same_instant)) == {
+        RuleId.POSSIBLE_STRUCTURING
+    }
+
+
+def test_window_result_does_not_depend_on_history_order(
+    base_tx: Transaction, small_mandate: Mandate
+) -> None:
+    tx = make_tx(base_tx, amount=85)
+    history = [
+        prior(base_tx, "p3", 60, 85),
+        prior(base_tx, "p1", 1800, 85),
+        prior(base_tx, "old", 3600, 85),  # exactly one period earlier: aged out
+        prior(base_tx, "p2", 600, 85),
+    ]
+    orders = [history, list(reversed(history)), sorted(history, key=lambda t: t.transaction_id)]
+    results = [
+        (
+            [t.transaction_id for t in window_transactions(tx, small_mandate, h)],
+            rule_period_limit_exceeded(tx, small_mandate, h),
+            rule_possible_structuring(tx, small_mandate, h),
+        )
+        for h in orders
+    ]
+    assert results[0][0] == ["p1", "p2", "p3"]  # oldest first
+    assert results[0][1] and results[0][2]
+    assert all(r == results[0] for r in results)
+
+
+def test_window_near_the_earliest_datetime_does_not_overflow(
+    base_tx: Transaction, mandate: Mandate
+) -> None:
+    year_one = datetime(1, 1, 1, tzinfo=UTC)
+    longest = make_mandate(mandate, period_seconds=MAX_PERIOD_SECONDS)
+    tx = make_tx(base_tx, initiated_at=year_one + timedelta(hours=1), amount=10)
+    history = [make_tx(base_tx, transaction_id="p-early", initiated_at=year_one, amount=10)]
+    assert [t.transaction_id for t in window_transactions(tx, longest, history)] == ["p-early"]
+    assert rule_period_limit_exceeded(tx, longest, history) == []
