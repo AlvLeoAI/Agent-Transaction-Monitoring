@@ -1,0 +1,326 @@
+"""The live runner, driven offline by a fake client: plan, confirmation, cost cap, outputs.
+
+No test here makes a network call (conftest blocks sockets), and every run writes to a
+temporary directory.
+"""
+
+import contextlib
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from anthropic.types import Message
+
+from agent_transaction_monitoring.assessment import ModelAssessment
+from agent_transaction_monitoring.domain import AssessmentContext, Transaction
+from agent_transaction_monitoring.llm_client import ClassifierRequest
+from agent_transaction_monitoring.pipeline import monitor_transaction
+from agent_transaction_monitoring.prompts import PromptIntegrityError, load_classifier_prompt
+from agent_transaction_monitoring.settings import Settings
+from evals import run as runner
+from evals.generators import Split, build_dataset
+from evals.records import CONFIG_FILENAME, REPORT_FILENAME, RunSummary, read_records
+from evals.report import report_for_directory
+from evals.run import call_inputs, estimate, main
+from evals.seeds import load_seeds
+
+from support import FakeMessagesClient, fixed_clock, valid_message
+
+SEED_LIST = load_seeds()
+SEEDS = {s.seed_id: s for s in SEED_LIST}
+DATASET = build_dataset(SEED_LIST)
+COST_PER_CALL = 200  # valid_message(): 1000 input + 200 output tokens on Haiku 5.5
+RUN_DIR_NAME = "20260310T120000Z-v2-holdout"  # fixed_clock
+
+
+class ClientFactory:
+    """Builds one fake client and remembers it, so tests can count its requests."""
+
+    def __init__(self) -> None:
+        self.client = FakeMessagesClient(valid_message())
+        self.settings: list[Settings] = []
+
+    def __call__(self, settings: Settings) -> FakeMessagesClient:
+        self.settings.append(settings)
+        return self.client
+
+
+def refuse_to_build(_settings: Settings) -> FakeMessagesClient:
+    raise AssertionError("a client was built without --confirm")
+
+
+def run_main(tmp_path: Path, *args: str, factory: Any = None) -> int:
+    argv = ["--output-dir", str(tmp_path / "runs"), *args]
+    return main(argv, client_factory=factory or refuse_to_build, clock=fixed_clock)
+
+
+def run_dir(tmp_path: Path) -> Path:
+    (only,) = (tmp_path / "runs").iterdir()
+    return only
+
+
+# --- Plan and confirmation ----------------------------------------------------------------
+
+
+def test_without_confirm_it_prints_the_plan_and_makes_no_calls(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = run_main(tmp_path, "--prompt", "v2", "--split", "dev", "--runs", "3")
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "120 variants x 3 runs = 360 calls" in out
+    assert "estimated cost: about" in out and "worst case" in out
+    assert "no calls made: pass --confirm to run" in out
+    assert not (tmp_path / "runs").exists()
+
+
+def test_the_holdout_split_has_60_variants(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run_main(tmp_path, "--prompt", "v1", "--split", "holdout")
+    assert "60 variants x 1 runs = 60 calls" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--runs", "0"],
+        ["--max-cost-micro-usd", "-1"],
+        ["--split", "edge-low"],
+        ["--effort", "max"],
+    ],
+)
+def test_bad_arguments_are_rejected(tmp_path: Path, args: list[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run_main(tmp_path, "--prompt", "v2", *args)
+    assert exc.value.code == 2
+
+
+def test_an_unknown_prompt_version_fails_before_any_client_is_built(tmp_path: Path) -> None:
+    with pytest.raises(PromptIntegrityError, match="'v9' not in manifest"):
+        run_main(tmp_path, "--prompt", "v9", "--confirm")
+
+
+def test_it_refuses_to_run_when_labels_have_problems(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(runner, "load_seeds", lambda: SEED_LIST[:-1])
+    assert run_main(tmp_path, "--prompt", "v2", "--confirm") == 1
+    assert "expected 15 seeds, found 14" in capsys.readouterr().out
+
+
+def test_it_refuses_to_run_when_a_variant_breaks_its_invariant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(runner, "invariant_problems", lambda v: ["broken"])
+    assert run_main(tmp_path, "--prompt", "v2", "--confirm") == 1
+    assert "variants break their invariants" in capsys.readouterr().out
+
+
+# --- A confirmed run ----------------------------------------------------------------------
+
+
+def test_a_confirmed_run_assesses_every_variant_and_writes_its_outputs(tmp_path: Path) -> None:
+    factory = ClientFactory()
+    code = run_main(
+        tmp_path, "--prompt", "v2", "--split", "holdout", "--runs", "2", "--confirm",
+        factory=factory,
+    )  # fmt: skip
+    assert code == 0
+    assert len(factory.settings) == 1  # one client for the whole run
+    assert len(factory.client.requests) == 120
+
+    out = run_dir(tmp_path)
+    assert out.name == RUN_DIR_NAME
+    assert sorted(p.name for p in out.iterdir()) == [
+        CONFIG_FILENAME,
+        REPORT_FILENAME,
+        "run-1.jsonl",
+        "run-2.jsonl",
+    ]
+    holdout = {v.variant_id for v in DATASET if v.split is Split.HOLDOUT}
+    for n in (1, 2):
+        records = list(read_records([out / f"run-{n}.jsonl"]))
+        assert {r.variant_id for r in records} == holdout
+        assert {r.run for r in records} == {n}
+        assert all(r.assessment.prompt_version == "v2" for r in records)
+
+    summary = RunSummary.model_validate_json((out / CONFIG_FILENAME).read_bytes())
+    assert summary.config.planned_calls == summary.outcome.completed_calls == 120
+    assert summary.outcome.total_cost_micro_usd == 120 * COST_PER_CALL
+    assert summary.outcome.stopped_early is None
+    assert (
+        summary.config.prompt_sha256 == load_classifier_prompt(Settings().prompts_dir, "v2").sha256
+    )
+    assert (out / REPORT_FILENAME).read_text(encoding="utf-8") == report_for_directory(out)
+
+
+def test_variants_where_no_rule_fires_are_assessed_with_no_findings_or_alerts(
+    tmp_path: Path,
+) -> None:
+    factory = ClientFactory()
+    run_main(tmp_path, "--prompt", "v2", "--split", "holdout", "--confirm", factory=factory)
+    records = list(read_records([run_dir(tmp_path) / "run-1.jsonl"]))
+    quiet = [r for r in records if not SEEDS[r.seed_id].expected_rules]
+    assert {r.seed_id for r in quiet} == {"S01-T", "S02-T", "S03-T", "S04-T", "S05-T", "S07",
+                                          "S08", "S09", "S10"}  # fmt: skip
+    assert all(r.assessment.alert_ids == () for r in quiet)
+    by_tx = {req.user_content: req for req in factory.client.requests}
+    for v in DATASET:
+        if v.split is Split.HOLDOUT and not SEEDS[v.seed_id].expected_rules:
+            i = call_inputs(v)
+            assert i.findings == [] and i.alert_ids == []
+            assert any(v.transaction.transaction_id in content for content in by_tx)
+
+
+def test_the_runner_honours_atm_settings_unless_a_flag_overrides_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ATM_MAX_TOKENS", "1000")
+    factory = ClientFactory()
+    run_main(tmp_path, "--prompt", "v2", "--split", "holdout", "--confirm", factory=factory)
+    assert factory.settings[0].max_tokens == 1000
+    flagged = ClientFactory()
+    run_main(
+        tmp_path / "flag", "--prompt", "v2", "--split", "holdout", "--max-tokens", "500",
+        "--confirm", factory=flagged,
+    )  # fmt: skip
+    assert flagged.settings[0].max_tokens == 500
+
+
+# --- Cost cap -----------------------------------------------------------------------------
+
+
+def worst_case_per_call(prompt_version: str, split: Split) -> int:
+    settings = Settings.model_validate({"prompt_version": prompt_version})
+    prompt = load_classifier_prompt(settings.prompts_dir, prompt_version)
+    inputs = [call_inputs(v) for v in DATASET if v.split is split]
+    return estimate(inputs, 1, settings, prompt.text).worst_case_per_call_micro_usd
+
+
+def test_the_cost_cap_stops_cleanly_and_keeps_the_records(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Room for exactly three calls: each needs its worst case free, and costs 200.
+    cap = worst_case_per_call("v2", Split.HOLDOUT) + 2 * COST_PER_CALL
+    factory = ClientFactory()
+    code = run_main(
+        tmp_path, "--prompt", "v2", "--split", "holdout", "--runs", "2",
+        "--max-cost-micro-usd", str(cap), "--confirm", factory=factory,
+    )  # fmt: skip
+    assert code == 0
+    assert len(factory.client.requests) == 3
+    out = run_dir(tmp_path)
+    assert len(list(read_records([out / "run-1.jsonl"]))) == 3
+    assert not (out / "run-2.jsonl").exists()
+    summary = RunSummary.model_validate_json((out / CONFIG_FILENAME).read_bytes())
+    assert summary.outcome.completed_calls == 3
+    assert summary.outcome.total_cost_micro_usd == 3 * COST_PER_CALL <= cap
+    assert summary.outcome.stopped_early is not None
+    assert summary.outcome.stopped_early.startswith("cost cap")
+    assert "stopped early: cost cap" in capsys.readouterr().out
+    assert "| stopped early | cost cap" in (out / REPORT_FILENAME).read_text(encoding="utf-8")
+
+
+def test_a_zero_cap_makes_no_calls(tmp_path: Path) -> None:
+    factory = ClientFactory()
+    run_main(
+        tmp_path, "--prompt", "v2", "--split", "holdout", "--max-cost-micro-usd", "0",
+        "--confirm", factory=factory,
+    )  # fmt: skip
+    assert factory.client.requests == []
+    summary = RunSummary.model_validate_json((run_dir(tmp_path) / CONFIG_FILENAME).read_bytes())
+    assert summary.outcome.completed_calls == 0
+
+
+def test_the_default_cap_is_the_printed_worst_case(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run_main(tmp_path, "--prompt", "v2", "--split", "holdout")
+    out = capsys.readouterr().out
+    worst = out.split(" worst case")[0].rsplit(", ", 1)[1].split(" ")[0]
+    assert f"cost cap: {worst} micro-USD" in out
+
+
+def test_the_estimate_scales_with_runs_and_bounds_the_expected_cost() -> None:
+    settings = Settings.model_validate({"prompt_version": "v2"})
+    prompt = load_classifier_prompt(settings.prompts_dir, "v2")
+    inputs = [call_inputs(v) for v in DATASET if v.split is Split.DEV]
+    one, three = (
+        estimate(inputs, 1, settings, prompt.text),
+        estimate(inputs, 3, settings, prompt.text),
+    )
+    assert (one.calls, three.calls) == (120, 360)
+    assert three.expected_micro_usd == 3 * one.expected_micro_usd
+    assert 0 < one.expected_micro_usd < one.worst_case_micro_usd
+    assert one.worst_case_per_call_micro_usd * 120 >= one.worst_case_micro_usd
+
+
+# --- The runner hands the assessor what production would ---------------------------------
+
+
+class RecordingAssessor:
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[tuple[str, str]], list[str], AssessmentContext]] = []
+
+    def assess(
+        self,
+        tx: Transaction,
+        findings: Sequence[tuple[str, str]],
+        alert_ids: Sequence[str],
+        context: AssessmentContext,
+    ) -> ModelAssessment:
+        self.calls.append((list(findings), list(alert_ids), context))
+        raise _Stop
+
+
+class _Stop(Exception):
+    pass
+
+
+@pytest.mark.parametrize("variant", [v for v in DATASET if v.split is Split.DEV][::4],
+                         ids=lambda v: v.variant_id)  # fmt: skip
+def test_call_inputs_match_the_production_pipeline(variant: Any) -> None:
+    tx = variant.transaction
+    assessor = RecordingAssessor()
+    with contextlib.suppress(_Stop):
+        monitor_transaction(
+            tx, variant.mandate_map, variant.history, now=tx.initiated_at, assessor=assessor
+        )
+    i = call_inputs(variant)
+    if SEEDS[variant.seed_id].expected_rules:
+        assert assessor.calls == [(i.findings, i.alert_ids, i.context)]
+    else:
+        # Production gating is unchanged: no alert, no model call. Only the runner asks.
+        assert assessor.calls == []
+        assert i.findings == [] and i.alert_ids == []
+
+
+def test_run_outputs_are_ignored_by_git() -> None:
+    ignored = (Path(__file__).resolve().parents[1] / ".gitignore").read_text(encoding="utf-8")
+    assert "evals/runs/" in ignored.splitlines()
+    assert runner.DEFAULT_OUTPUT_DIR.parts[-2:] == ("evals", "runs")
+
+
+def test_a_crashed_run_still_leaves_its_configuration(tmp_path: Path) -> None:
+    class Boom(Exception):
+        pass
+
+    class CrashingClient(FakeMessagesClient):
+        def create(self, request: ClassifierRequest) -> Message:
+            if len(self.requests) == 2:
+                raise Boom
+            return super().create(request)
+
+    client = CrashingClient(valid_message())
+    with pytest.raises(Boom):
+        run_main(
+            tmp_path, "--prompt", "v2", "--split", "holdout", "--confirm",
+            factory=lambda _settings: client,
+        )  # fmt: skip
+    out = run_dir(tmp_path)
+    summary = RunSummary.model_validate_json((out / CONFIG_FILENAME).read_bytes())
+    assert summary.outcome == runner.UNFINISHED
+    assert len(list(read_records([out / "run-1.jsonl"]))) == 2
+    assert "did not finish" in report_for_directory(out)

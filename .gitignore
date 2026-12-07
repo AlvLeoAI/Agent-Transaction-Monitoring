@@ -6,6 +6,9 @@ build/
 dist/
 .venv/
 
+# Live eval output (raw model outputs); recorded fixtures are committed under tests/
+evals/runs/
+
 # Tooling caches
 .pytest_cache/
 .ruff_cache/

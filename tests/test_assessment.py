@@ -29,6 +29,7 @@ from support import (
     connection_error,
     make_assessor,
     make_message,
+    no_context,
     status_error,
     valid_message,
 )
@@ -42,7 +43,7 @@ def run(settings: Settings, classifier_prompt: Prompt, injection_transaction: Tr
     def _run(result: Any) -> ModelAssessment:
         client = FakeMessagesClient(result)
         assessment = make_assessor(client, settings, classifier_prompt).assess(
-            injection_transaction, FINDINGS, ALERTS
+            injection_transaction, FINDINGS, ALERTS, no_context(injection_transaction)
         )
         assert len(client.requests) == 1
         return assessment
@@ -113,7 +114,7 @@ def test_maximum_length_transaction_id_still_gets_an_assessment(
 ) -> None:
     tx = injection_transaction.model_copy(update={"transaction_id": "t" * 128})
     a = make_assessor(FakeMessagesClient(valid_message()), settings, classifier_prompt).assess(
-        tx, FINDINGS, ALERTS
+        tx, FINDINGS, ALERTS, no_context(tx)
     )
     assert a.validation_status is ValidationStatus.VALID
     assert a.transaction_id == tx.transaction_id
@@ -143,7 +144,7 @@ def test_request_parameters_are_copied_from_the_request_that_was_sent(
 ) -> None:
     client = FakeMessagesClient(valid_message())
     a = make_assessor(client, settings, classifier_prompt).assess(
-        injection_transaction, FINDINGS, ALERTS
+        injection_transaction, FINDINGS, ALERTS, no_context(injection_transaction)
     )
     (sent,) = client.requests
     params = a.request_parameters
@@ -318,7 +319,7 @@ def test_request_carries_prompt_schema_and_settings(
 ) -> None:
     client = FakeMessagesClient(valid_message())
     make_assessor(client, settings, classifier_prompt).assess(
-        injection_transaction, FINDINGS, ALERTS
+        injection_transaction, FINDINGS, ALERTS, no_context(injection_transaction)
     )
     (request,) = client.requests
     assert request.system == classifier_prompt.text

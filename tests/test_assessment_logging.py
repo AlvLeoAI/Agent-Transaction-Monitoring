@@ -32,6 +32,7 @@ from support import (
     connection_error,
     make_assessor,
     make_message,
+    no_context,
     status_error,
 )
 
@@ -97,7 +98,7 @@ def run(
 ) -> tuple[ModelAssessment, FakeMessagesClient]:
     client = FakeMessagesClient(result)
     assessment = make_assessor(client, settings, prompt).assess(
-        tx, [("payee_not_allowed", "detail")], ["alert:payee_not_allowed:x"]
+        tx, [("payee_not_allowed", "detail")], ["alert:payee_not_allowed:x"], no_context(tx)
     )
     return assessment, client
 

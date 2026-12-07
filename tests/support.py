@@ -9,6 +9,7 @@ import httpx2
 from anthropic.types import Message
 
 from agent_transaction_monitoring.assessment import TransactionAssessor
+from agent_transaction_monitoring.domain import AssessmentContext, Transaction
 from agent_transaction_monitoring.llm_client import ClassifierRequest
 from agent_transaction_monitoring.prompts import Prompt
 from agent_transaction_monitoring.settings import Settings
@@ -110,6 +111,11 @@ def status_error(
 
 def connection_error(message: str = "Connection error.") -> anthropic.APIConnectionError:
     return anthropic.APIConnectionError(message=message, request=httpx2.Request("POST", API_URL))
+
+
+def no_context(tx: Transaction) -> AssessmentContext:
+    """The context of a transaction with no applicable mandate and no window."""
+    return AssessmentContext.build(tx, None, ())
 
 
 def make_assessor(

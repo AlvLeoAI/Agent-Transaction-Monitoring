@@ -6,7 +6,7 @@ and will later consume that project's sanitized audit exports.
 
 Built incrementally alongside the Claude Academy course *Building with the Claude API*.
 
-## Status: Phase 1 (rule engine and model assessment)
+## Status: Phase 2a (eval dataset, prompt v2 and code graders)
 
 What exists today:
 
@@ -19,8 +19,17 @@ What exists today:
   stored as an immutable `ModelAssessment` audit record with the served model, request id,
   prompt version and hash, token usage, integer cost, raw output and a validation status
   (`assessment.py`). It is evidence for reviewers and never changes a decision.
-- A versioned system prompt with a hash manifest, shipped inside the package
-  (`src/agent_transaction_monitoring/prompts/classifier/`).
+- Versioned system prompts with a hash manifest, shipped inside the package
+  (`src/agent_transaction_monitoring/prompts/classifier/`). Prompt v2 also gives the model
+  the paying agent's own mandate and a bounded summary of its recent payments, never their
+  memos. `v1` stays the default. Every assessment records the SHA-256 of the exact user
+  message it sent.
+- A labeled eval dataset: 15 seed scenarios with author-written labels
+  (`docs/eval/seed-scenarios.md`), expanded deterministically into 180 variants (8 dev and
+  4 holdout per seed), each checked against its seed's invariant and expected rules.
+- Code graders and a live eval runner with a budget guard, in a top-level `evals` package
+  that is not shipped in the wheel. No live eval run has been made yet, so there are no
+  results.
 - Synthetic fixtures: normal, out-of-mandate, structuring-like, and a prompt-injection memo
   (`tests/fixtures/`).
 - An explicit currency allow-list (`USDC`, `SIM-USDC`) with per-currency decimal scales.
@@ -31,7 +40,8 @@ What exists today:
 
 This is a portfolio project, not a compliance product. Today it does **not**:
 
-- measure how good the model's assessments are (evals are Phase 2);
+- report how good the model's assessments are: the eval harness exists, but no live run has
+  been made yet;
 - let a model assessment influence any decision (there is no policy step that reads one);
 - screen against sanctions lists or use any real customer data;
 - ingest Agent-Payments-Lab exports, persist data, or expose an API.
@@ -102,6 +112,37 @@ result = monitor_transaction(tx, mandates, history, now=datetime.now(UTC), asses
 result.decisions  # from the rule engine only
 result.assessment  # advisory ModelAssessment, or None if no alert was raised
 ```
+
+## Evals
+
+The offline layer runs with the rest of the tests (`uv run pytest -q`): the seed loader,
+the variant generators and the pinned dataset hash, the check that every variant fires
+exactly its seed's expected rules, the v2 user message, the graders on synthetic records,
+and the runner driven by a fake client. None of it needs credentials or the network.
+
+The live runner calls Claude on every variant of a split and grades the answers. It is never
+run in CI. Without `--confirm` it only prints the plan: the number of calls and an estimated
+cost.
+
+```bash
+uv run --env-file .env python -m evals.run --prompt v2 --split dev --runs 3 \
+  --model claude-haiku-5-5 --effort low
+```
+
+Add `--confirm` to make the calls. `--max-cost-micro-usd` caps the spend (by default, the
+printed worst-case estimate); the runner stops before a call that could cross the cap and
+keeps every record written so far. Output goes to a timestamped directory under
+`evals/runs/` (git-ignored): one JSONL file per run, `config.json` and `report.md`. To
+rebuild a report offline:
+
+```bash
+uv run python -m evals.report evals/runs/<run directory>
+```
+
+The report keeps each metric separate (per seed, per typology, negative-control false
+positives, S08 risk inflation, refusal and invalid-output rates, consistency across runs,
+cost) and lists every failed case. The holdout split is kept for final checks and is never
+used to iterate on prompts. See [docs/architecture.md](docs/architecture.md#evals-phase-2a).
 
 ## Docs
 

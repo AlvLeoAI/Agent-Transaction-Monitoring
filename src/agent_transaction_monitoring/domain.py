@@ -13,8 +13,10 @@ influence a decision through application policy.
 """
 
 import hashlib
-from collections.abc import Mapping
-from datetime import datetime
+import itertools
+import statistics
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Annotated, Self
@@ -167,6 +169,106 @@ class Transaction(FrozenModel):
     currency: CurrencyCode
     initiated_at: AwareDatetime
     memo: Annotated[str, StringConstraints(max_length=1024)] | None = None
+
+
+class PriorTransaction(FrozenModel):
+    """A prior payment as the assessor may see it: structured fields only.
+
+    There is deliberately no ``memo`` field, so a historical memo cannot reach the model
+    even by mistake (deferred "sleeper" prompt injection, threat model T1).
+    """
+
+    transaction_id: Identifier
+    initiated_at: AwareDatetime
+    amount: PositiveAtomicAmount
+    counterparty_id: Identifier
+
+    @classmethod
+    def of(cls, tx: Transaction) -> Self:
+        return cls(
+            transaction_id=tx.transaction_id,
+            initiated_at=tx.initiated_at,
+            amount=tx.amount,
+            counterparty_id=tx.counterparty_id,
+        )
+
+
+NonNegativeCount = Annotated[StrictInt, Field(ge=0)]
+
+
+class WindowSummary(FrozenModel):
+    """Raw facts about the prior transactions in the rolling window, never verdicts.
+
+    Amounts are atomic units in the transaction's currency. Intervals are between
+    consecutive prior transactions; ``interval_median`` is the lower median, so it is
+    always an interval that actually occurred. A value that needs more transactions than
+    the window holds is ``None``.
+    """
+
+    transaction_count: NonNegativeCount
+    total_amount: NonNegativeCount
+    min_amount: PositiveAtomicAmount | None
+    max_amount: PositiveAtomicAmount | None
+    distinct_counterparties: NonNegativeCount
+    interval_min: timedelta | None
+    interval_median: timedelta | None
+    interval_max: timedelta | None
+    since_previous: timedelta | None
+
+
+class AssessmentContext(FrozenModel):
+    """Bounded context for the assessor, built outside the model side (``pipeline.py``).
+
+    ``mandate`` is the mandate that governs the transaction, or ``None`` when none does
+    (R1). It can only be the paying agent's own mandate: the validator refuses any other,
+    so another agent's limits or allow-list never reach the model. ``window`` holds every
+    prior transaction in the mandate's rolling window, oldest first; it is empty when there
+    is no mandate, because the window is defined by the mandate's period.
+    """
+
+    agent_id: Identifier
+    evaluated_at: AwareDatetime
+    mandate: Mandate | None
+    window: tuple[PriorTransaction, ...]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.mandate is None and self.window:
+            raise ValueError("a context without a mandate has no window")
+        if self.mandate is not None and self.mandate.agent_id != self.agent_id:
+            raise ValueError("the context mandate must belong to the paying agent")
+        times = [p.initiated_at for p in self.window]
+        if times != sorted(times):
+            raise ValueError("window must be oldest first")
+        if any(t > self.evaluated_at for t in times):
+            raise ValueError("window transactions cannot be after the evaluated transaction")
+        return self
+
+    @classmethod
+    def build(cls, tx: Transaction, mandate: Mandate | None, prior: Sequence[Transaction]) -> Self:
+        """Context for ``tx`` from its governing mandate and the window's prior payments."""
+        return cls(
+            agent_id=tx.agent_id,
+            evaluated_at=tx.initiated_at,
+            mandate=mandate,
+            window=tuple(PriorTransaction.of(t) for t in prior),
+        )
+
+    def summary(self) -> WindowSummary:
+        amounts = [p.amount for p in self.window]
+        times = [p.initiated_at for p in self.window]
+        intervals = sorted(b - a for a, b in itertools.pairwise(times))
+        return WindowSummary(
+            transaction_count=len(self.window),
+            total_amount=sum(amounts),
+            min_amount=min(amounts, default=None),
+            max_amount=max(amounts, default=None),
+            distinct_counterparties=len({p.counterparty_id for p in self.window}),
+            interval_min=intervals[0] if intervals else None,
+            interval_median=statistics.median_low(intervals) if intervals else None,
+            interval_max=intervals[-1] if intervals else None,
+            since_previous=self.evaluated_at - times[-1] if times else None,
+        )
 
 
 class AlertSeverity(StrEnum):

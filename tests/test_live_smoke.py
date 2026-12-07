@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 import pytest
 
 from agent_transaction_monitoring.assessment import TransactionAssessor, ValidationStatus
-from agent_transaction_monitoring.domain import Transaction
+from agent_transaction_monitoring.domain import AssessmentContext, Transaction
 from agent_transaction_monitoring.llm_client import build_messages_client
 from agent_transaction_monitoring.prompts import load_classifier_prompt
 from agent_transaction_monitoring.settings import Settings
@@ -46,7 +46,7 @@ def test_live_assessment_of_a_benign_transaction(
         lambda: datetime.now(UTC),
     )
     tx = normal_transactions[0]
-    a = assessor.assess(tx, [], [])
+    a = assessor.assess(tx, [], [], AssessmentContext.build(tx, None, ()))
 
     print(
         "\nlive assessment:"
