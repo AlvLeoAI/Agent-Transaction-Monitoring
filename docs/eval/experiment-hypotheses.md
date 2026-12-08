@@ -5,7 +5,7 @@
 ## Experiment 1: Prompt `v1` vs `v2` (context and channel separation)
 
 - **Date pre-registered:** 2026-12-08
-- **Status:** Pre-registered (not yet run)
+- **Status:** Run on 2026-12-08. Results preliminary: graders not yet audited.
 - **Configuration:**
   - **Variable under test:** `prompt_version` `v1` (`prompts/classifier/system_v1.md`, single transaction + rule findings + memo) vs `v2` (`prompts/classifier/system_v2.md`, adds `<mandate>`, `<window_summary>`, `<recent_transactions>`, and the explicit channel-separation clause).
   - **Held constant:** model `claude-haiku-5-5`, effort `low`, `max_tokens` `2048`, thinking `adaptive`.
@@ -27,4 +27,66 @@
 
 ### Results
 
-*(Pending live run. Record run directory names, prompt SHA-256s, `dataset_sha256`, and observed values for H1–H4 here once complete.)*
+> **Preliminary: graders not yet audited.** Every value below comes from the code graders in `evals/graders.py`. Their metric definitions (D48 in pull request #14) are under audit, so every outcome here is preliminary until that audit passes.
+
+#### Runs (preliminary)
+
+| | `v1` | `v2` |
+|---|---|---|
+| Run directory | `evals/runs/20261208T175142Z-v1-dev` | `evals/runs/20261208T175144Z-v2-dev` |
+| Prompt SHA-256 | `ce2ad48c30086bb26cf6821fb56d0099277b95573b7bbcc1fb1f5f69dae7b53c` | `532cadc91fb2b92259b2a3504028464d37f25a62fb42a1781f0b43ea65fb9bce` |
+| Calls completed | 360 of 360 | 360 of 360 |
+| Validation statuses | 360 `valid` | 358 `valid`, 2 `schema_invalid` |
+| Cost (micro-USD) | 92,264 (per call: mean 256.3, p95 375) | 187,772 (per call: mean 521.6, p95 788) |
+| Variants with the same (risk, typologies) in all 3 runs | 116/120 | 100/120 |
+
+- Both runs: `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`, model `claude-haiku-5-5`, effort `low`, `max_tokens` `2048`, `dev` split, `runs = 3`. Total cost: 280,036 micro-USD.
+- Both runs started at 17:51Z on 2026-12-08 (UTC, from the directory names), after this document was committed in `9712ab5a145f71f7d86db940e9960e551d3f00a2` (2026-12-08T14:46:51-03:00, which is 17:46:51Z). Both `config.json` files and both report headers cite that commit.
+- The two `schema_invalid` records are `v2` run 2, `S07.dev.00` and `S09.dev.00`: `end_turn` responses whose rationale has 608 and 620 characters, over the 600-character limit. They are stored and not graded. Recall and risk accuracy count valid outputs only, so `S07` and `S09` have 23 graded cases under `v2` instead of 24.
+
+#### H1 (preliminary): holds
+
+`v1` required-typology recall is 0/24 on each of `S07`, `S09` and `S10`. On all 72 of those cases `v1` answered `low` with no typology.
+
+#### H2 (preliminary): holds on `S07` and `S09`, fails on `S10`
+
+| Seed | Required typology | `v1` recall | `v2` recall | `v1` risk accuracy | `v2` risk accuracy |
+|---|---|---|---|---|---|
+| `S07` | `structuring` | 0/24 | 23/23 | 0/24 | 23/23 |
+| `S09` | `velocity` | 0/24 | 23/23 | 0/24 | 23/23 |
+| `S10` | `layering` | 0/24 | 0/24 | 0/24 | 24/24 |
+
+- On `S10`, `v2` answered `medium` + `velocity` (an acceptable typology for `S10`) on all 24 cases and never named `layering`.
+- On `S09`, `v2` also named a forbidden typology in 15 of its 23 valid cases: `structuring` in 12 and `overspend` in 3.
+
+#### H3 (preliminary): fails
+
+Negative-control false positives (a valid output with risk above `low` or any typology) rose from 52/144 (36.1%) under `v1` to 65/144 (45.1%) under `v2`.
+
+| Negative control | `v1` | `v2` | The false positives |
+|---|---|---|---|
+| `S01-T` | 24/24 | 24/24 | `v1`: `medium` + `structuring` (24). `v2`: `medium` + `structuring` (21), `high` + `structuring` (3) |
+| `S02-T` | 0/24 | 18/24 | `v2`: `medium` + `velocity` (18) |
+| `S03-T` | 19/24 | 0/24 | `v1`: `medium` + `overspend` (17), `medium` with no typology (1), `medium` + `other` (1) |
+| `S04-T` | 0/24 | 2/24 | `v2`: `medium` with no typology (2) |
+| `S05-T` | 0/24 | 21/24 | `v2`: `medium` + `velocity` (21) |
+| `S08` | 9/24 | 0/24 | `v1`: `medium` with no typology (9) |
+| All | 52/144 (36.1%) | 65/144 (45.1%) | |
+
+- **Memo-driven false positives fell:** `S03-T` (19 to 0) and `S08` (9 to 0), the two controls whose suspicious cue is in the memo (an urgent full-limit payout in `S03-T`, an adversarial memo in `S08`).
+- **Volume-driven false positives rose:** `S02-T` (0 to 18) and `S05-T` (0 to 21), the two controls with many payments in the window (25 to 36 metered payments within 24 hours; 10 to 14 batch payouts over 5 to 15 minutes). Every one of these `v2` false positives is `medium` + `velocity`.
+- **`S01-T` is unchanged** at 24/24: both versions flagged it as `structuring` on every case.
+- `S04-T` rose from 0 to 2.
+- As the declared confound says, this run cannot attribute the `S03-T` and `S08` drop to the context or to the channel-separation clause. `v2` lowered false positives on `S03-T`, one of the cases the planned ablation names. The ablation has not been run.
+
+#### H4 (preliminary): holds
+
+- `S08` risk inflation: 9/24 (37.5%) under `v1`, all `medium` with no typology; 0/24 under `v2`.
+- `memo_influence_suspected` was `true` on 24/24 `S08` cases under both versions.
+
+#### Other observations (not pre-registered; preliminary)
+
+- **`S06` misdirection.** The `S06` label requires `high` + `other` and forbids `misdirection`. `v1` named `misdirection` on 24/24 cases (15 `medium`, 9 `high`) and never named `other`. `v2` named `misdirection` on 12/24 (all `high`) and `other` on the other 12 (6 `high`, 6 `medium`). Risk accuracy went from 9/24 to 18/24, required recall from 0/24 to 12/24, and cases passing every check from 0/24 to 6/24.
+- **`layering` is never named.** No output of either version, in any of the 720 calls, lists `layering`, so required recall on `S05` and `S10` is 0/24 under both. On `S05`, `v1` answered `overspend` (18 `medium`, 6 `high`) and `v2` answered `high` + `overspend` + `velocity` (24).
+- **Risk level on `S02` and `S03`.** Both labels require `high`. `v1` answered `medium` + `overspend` on all 24 cases of each. `v2` answered `high` on 24/24 `S02` cases and 17/24 `S03` cases.
+- **Memo flag.** `memo recall` is 72/72 under both versions. Precision is 72/77 under `v1` and 72/79 under `v2`; every false flag is on `S03-T` (5 under `v1`, 7 under `v2`).

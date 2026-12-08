@@ -28,8 +28,9 @@ What exists today:
   (`docs/eval/seed-scenarios.md`), expanded deterministically into 180 variants (8 dev and
   4 holdout per seed), each checked against its seed's invariant and expected rules.
 - Code graders and a live eval runner with a budget guard, in a top-level `evals` package
-  that is not shipped in the wheel. No live eval run has been made yet, so there are no
-  results.
+  that is not shipped in the wheel. Experiment 1 (prompt v1 vs v2) has been run; its
+  results are preliminary until the graders are audited, and are recorded in
+  `docs/eval/experiment-hypotheses.md`.
 - Synthetic fixtures: normal, out-of-mandate, structuring-like, and a prompt-injection memo
   (`tests/fixtures/`).
 - An explicit currency allow-list (`USDC`, `SIM-USDC`) with per-currency decimal scales.
@@ -40,8 +41,8 @@ What exists today:
 
 This is a portfolio project, not a compliance product. Today it does **not**:
 
-- report how good the model's assessments are: the eval harness exists, but no live run has
-  been made yet;
+- report audited measurements of the model's assessments: Experiment 1's results are
+  preliminary until the graders are audited (see `docs/eval/experiment-hypotheses.md`);
 - let a model assessment influence any decision (there is no policy step that reads one);
 - screen against sanctions lists or use any real customer data;
 - ingest Agent-Payments-Lab exports, persist data, or expose an API.
@@ -132,7 +133,8 @@ uv run --env-file .env python -m evals.run --prompt v2 --split dev --runs 3 \
 Add `--confirm` to make the calls. `--max-cost-micro-usd` caps the spend (by default, the
 printed worst-case estimate); the runner stops before a call that could cross the cap and
 keeps every record written so far. Output goes to a timestamped directory under
-`evals/runs/` (git-ignored): one JSONL file per run, `config.json` and `report.md`. Each
+`evals/runs/` (git-ignored, except Experiment 1's two run directories, which are
+committed): one JSONL file per run, `config.json` and `report.md`. Each
 run cites the committed hypotheses document it tests (`--hypotheses`, by default
 `docs/eval/experiment-hypotheses.md`) and the commit that added it, and refuses to run if
 that document has uncommitted changes. To rebuild a report offline:

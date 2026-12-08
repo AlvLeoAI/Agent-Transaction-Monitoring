@@ -2,9 +2,9 @@
 
 > Status: Phase 2a. A deterministic rule engine raises alerts and makes the initial decision.
 > An optional Claude call adds an advisory `ModelAssessment`. Phase 2a adds a labeled eval
-> dataset, prompt v2 with bounded context, code graders and a live eval runner. No live eval
-> run has been made yet, so this document reports no eval results. There is no storage and
-> no API.
+> dataset, prompt v2 with bounded context, code graders and a live eval runner. Experiment 1
+> (prompt v1 vs v2) has been run; its preliminary results are recorded in
+> `docs/eval/experiment-hypotheses.md`, not here. There is no storage and no API.
 
 ## Core principle
 
@@ -306,7 +306,8 @@ The runner prints the number of calls and an estimated cost, and calls the API o
 `--confirm`. `--max-cost-micro-usd` caps the spend (by default, the printed worst case): it
 stops before a call whose worst-case cost could cross the cap and keeps every record written
 so far. Each run writes one JSONL file per run number, a `config.json` and a `report.md` to
-a timestamped directory under `evals/runs/`, which git ignores. The configuration file is
+a timestamped directory under `evals/runs/`, which git ignores (Experiment 1's two run
+directories are committed). The configuration file is
 written before the first call, so an interrupted run still records what it was.
 `python -m evals.report <run directory>` rebuilds the report offline from those files. The
 runner is never run in CI, and live runs need the owner's explicit approval.
@@ -331,8 +332,8 @@ and a test compares them.
 `uv run pytest -q` covers the loader, the generators, the dataset hash and the
 expected-rules cross-check, the v2 message (block order, truncation, empty mandate, a
 no-historical-memo canary, XML escaping), the graders on synthetic records for every metric
-and every non-valid status, and the runner with a fake client. Until a live run has been
-approved, the replay tests feed synthetic model outputs through the real assessor.
+and every non-valid status, and the runner with a fake client. The replay tests feed
+synthetic model outputs through the real assessor.
 
 ## Configuration
 
@@ -356,5 +357,5 @@ Model cost is also an integer, in micro-USD.
 - Storage for alerts, decisions and assessments.
 - An `application_policy` step that could weigh an assessment; today nothing consumes one.
 - A model grader for rationale groundedness (Phase 2b).
-- Eval results: no live run has been made, so there are no recorded model outputs and no
-  measured quality yet.
+- Audited eval results: Experiment 1's results are preliminary until the graders are
+  audited (`docs/eval/experiment-hypotheses.md`).

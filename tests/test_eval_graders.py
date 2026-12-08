@@ -2,8 +2,7 @@
 
 Every record here comes from the real assessor fed a synthetic model response by a fake
 client, so the graders see exactly what a live run would store. The replay tests at the end
-push whole splits through the same path with scripted outputs; they stand in for recorded
-live outputs until a live run has been approved.
+push whole splits through the same path with scripted outputs.
 """
 
 import json
