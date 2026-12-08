@@ -8,6 +8,7 @@ live outputs until a live run has been approved.
 
 import json
 from collections.abc import Callable, Iterable, Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from agent_transaction_monitoring.settings import Settings
 from evals import graders
 from evals.generators import DATASET_SEED, Split, Variant, build_dataset, dataset_sha256
 from evals.graders import CaseGrade, Ratio, grade, grade_all
+from evals.hypotheses import HypothesesRef
 from evals.records import (
     CONFIG_FILENAME,
     EvalRecord,
@@ -355,6 +357,13 @@ SECTIONS = [
 ]
 
 
+HYPOTHESES = HypothesesRef(
+    path="docs/eval/experiment-hypotheses.md",
+    commit="9712ab5a145f71f7d86db940e9960e551d3f00a2",
+    committed_at=datetime(2026, 12, 8, 14, 46, 51, tzinfo=timezone(timedelta(hours=-3))),
+)
+
+
 def config(**update: object) -> RunConfig:
     base = RunConfig(
         prompt_version="v2",
@@ -369,6 +378,7 @@ def config(**update: object) -> RunConfig:
         variant_count=120,
         planned_calls=120,
         max_cost_micro_usd=500_000,
+        hypotheses=HYPOTHESES,
     )
     return base.model_copy(update=update)
 
@@ -396,6 +406,11 @@ def test_report_has_every_section_in_order_and_the_configuration() -> None:
     ):
         assert value in header
     assert "| stopped early | no |" in header
+    assert "| hypotheses | `docs/eval/experiment-hypotheses.md` |" in header
+    assert (
+        "| hypotheses commit | `9712ab5a145f71f7d86db940e9960e551d3f00a2` "
+        "(committed 2026-12-08T14:46:51-03:00) |"
+    ) in header
     assert MODEL_GRADERS_PENDING in report
     failed = report[report.index("## Failed cases") :]
     assert "risk; missing overspend; forbidden velocity" in failed

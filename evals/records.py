@@ -11,6 +11,7 @@ from agent_transaction_monitoring.domain import FrozenModel, Identifier
 from agent_transaction_monitoring.prompts import Sha256Hex
 from agent_transaction_monitoring.settings import Effort
 from evals.generators import Split
+from evals.hypotheses import HypothesesRef
 from evals.seeds import SeedId
 
 CONFIG_FILENAME: Final = "config.json"
@@ -39,6 +40,7 @@ class RunConfig(FrozenModel):
     variant_count: PositiveInt
     planned_calls: PositiveInt
     max_cost_micro_usd: NonNegativeInt
+    hypotheses: HypothesesRef  # the pre-registered document this run tests
 
 
 class RunOutcome(FrozenModel):

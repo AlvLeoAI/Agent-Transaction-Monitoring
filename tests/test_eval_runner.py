@@ -6,6 +6,7 @@ temporary directory.
 
 import contextlib
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from agent_transaction_monitoring.prompts import PromptIntegrityError, load_clas
 from agent_transaction_monitoring.settings import Settings
 from evals import run as runner
 from evals.generators import Split, build_dataset
+from evals.hypotheses import DEFAULT_HYPOTHESES, HypothesesError, HypothesesRef
 from evals.records import CONFIG_FILENAME, REPORT_FILENAME, RunSummary, read_records
 from evals.report import report_for_directory
 from evals.run import call_inputs, estimate, main
@@ -50,9 +52,27 @@ def refuse_to_build(_settings: Settings) -> FakeMessagesClient:
     raise AssertionError("a client was built without --confirm")
 
 
-def run_main(tmp_path: Path, *args: str, factory: Any = None) -> int:
+HYPOTHESES = HypothesesRef(
+    path="docs/eval/experiment-hypotheses.md",
+    commit="9712ab5a145f71f7d86db940e9960e551d3f00a2",
+    committed_at=datetime(2026, 12, 8, 17, 46, 51, tzinfo=UTC),
+)
+
+
+def committed_hypotheses(path: Path) -> HypothesesRef:
+    """Stands in for git, so these tests do not depend on the checkout's state."""
+    assert path == DEFAULT_HYPOTHESES
+    return HYPOTHESES
+
+
+def run_main(tmp_path: Path, *args: str, factory: Any = None, hypotheses: Any = None) -> int:
     argv = ["--output-dir", str(tmp_path / "runs"), *args]
-    return main(argv, client_factory=factory or refuse_to_build, clock=fixed_clock)
+    return main(
+        argv,
+        client_factory=factory or refuse_to_build,
+        clock=fixed_clock,
+        hypotheses=hypotheses or committed_hypotheses,
+    )
 
 
 def run_dir(tmp_path: Path) -> Path:
@@ -72,7 +92,31 @@ def test_without_confirm_it_prints_the_plan_and_makes_no_calls(
     assert "120 variants x 3 runs = 360 calls" in out
     assert "estimated cost: about" in out and "worst case" in out
     assert "no calls made: pass --confirm to run" in out
+    assert "hypotheses: docs/eval/experiment-hypotheses.md, added in commit 9712ab5a145f" in out
     assert not (tmp_path / "runs").exists()
+
+
+def test_it_refuses_to_run_without_committed_hypotheses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def uncommitted(path: Path) -> HypothesesRef:
+        raise HypothesesError(f"hypotheses document {path} has uncommitted changes")
+
+    code = run_main(tmp_path, "--prompt", "v2", "--confirm", hypotheses=uncommitted)
+    assert code == 1
+    assert "refusing to run: hypotheses document" in capsys.readouterr().out
+    assert not (tmp_path / "runs").exists()
+
+
+def test_the_hypotheses_flag_names_another_document(tmp_path: Path) -> None:
+    seen: list[Path] = []
+
+    def record(path: Path) -> HypothesesRef:
+        seen.append(path)
+        return HYPOTHESES
+
+    run_main(tmp_path, "--prompt", "v2", "--hypotheses", "docs/other.md", hypotheses=record)
+    assert seen == [Path("docs/other.md")]
 
 
 def test_the_holdout_split_has_60_variants(
@@ -150,6 +194,7 @@ def test_a_confirmed_run_assesses_every_variant_and_writes_its_outputs(tmp_path:
     assert summary.config.planned_calls == summary.outcome.completed_calls == 120
     assert summary.outcome.total_cost_micro_usd == 120 * COST_PER_CALL
     assert summary.outcome.stopped_early is None
+    assert summary.config.hypotheses == HYPOTHESES
     assert (
         summary.config.prompt_sha256 == load_classifier_prompt(Settings().prompts_dir, "v2").sha256
     )

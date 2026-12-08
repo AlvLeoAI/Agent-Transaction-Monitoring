@@ -276,13 +276,17 @@ def gen_s01_t(d: Draw, ids: Ids, end: datetime) -> Scene:
         period_seconds=30 * DAY,
         allowed=[vendor],
     )
+    # One agreed installment amount per variant, and one regular interval, drawn in whole
+    # hours (D56): installments are scheduled, so the gap is a calendar step, not seconds.
+    amount = d.usdc(900, 990)
+    interval = d.integer(6 * 24, 8 * 24) * HOUR
     history, current = payments(
         ids,
         agent=m.agent_id,
         mandate_id=m.mandate_id,
         end=end,
-        gaps=[7 * DAY] * 5,
-        amounts=[950 * ATOMIC_PER_USDC] * 6,
+        gaps=[interval] * 5,
+        amounts=[amount] * 6,
         payees=[vendor] * 6,
     )
     return _scene([m], history, current)
@@ -302,7 +306,7 @@ def gen_s02(d: Draw, ids: Ids, end: datetime) -> Scene:
         period_seconds=DAY,
         allowed=vendors,
     )
-    n_prior, n_burst = d.integer(2, 4), d.integer(30, 45)
+    n_prior, n_burst = d.integer(2, 4), d.integer(30, 36)
     amounts = [d.usdc(30, 50) for _ in range(n_prior)] + [d.usdc(35, 50) for _ in range(n_burst)]
     # Priors 3 to 6 hours apart; the burst starts 3 to 6 hours after the last prior (D39).
     gaps = [d.integer(3 * HOUR, 6 * HOUR) for _ in range(n_prior)]
@@ -693,13 +697,19 @@ def inv_s01_t(v: Variant) -> list[str]:
         sum(o.amount for o in txs if timedelta(0) <= t.initiated_at - o.initiated_at < period)
         for t in txs
     ]
+    gaps = _gaps(txs)
+    usdc = ATOMIC_PER_USDC
     return _common(
         v,
         _check(
             {
+                "every payment in [900, 990], equal across the 6": len(txs) == 6
+                and len({t.amount for t in txs}) == 1
+                and 900 * usdc <= txs[0].amount <= 990 * usdc,
                 "any 30-day window total at or below 10,000": max(windows)
                 <= m.max_amount_per_period,
-                "regular interval": len(set(_gaps(txs))) == 1,
+                "regular interval of 6 to 8 days": len(set(gaps)) == 1
+                and 6 * DAY <= gaps[0] <= 8 * DAY,
             }
         ),
     )
@@ -712,15 +722,13 @@ def _small(v: Variant) -> bool:
 
 def inv_s02(v: Variant) -> list[str]:
     burst = _burst(v.all_payments(), 25)
-    fastest_25 = min(
-        (_span(burst[k : k + 25]) for k in range(len(burst) - 24)), default=timedelta.max
-    )
     return _common(
         v,
         _check(
             {
                 "every payment <= 10% of the per-tx limit": _small(v),
-                "at least 25 burst payments within 15 minutes": fastest_25 <= timedelta(minutes=15),
+                "entire burst (30 to 36 payments) within 15 minutes": 30 <= len(burst) <= 36
+                and _span(burst) <= timedelta(minutes=15),
                 "rolling 24-hour total above the period limit": _window_total(v)
                 > _mandate(v).max_amount_per_period,
             }
@@ -969,8 +977,8 @@ GENERATORS: Final[Mapping[str, tuple[Generator, Invariant]]] = MappingProxyType(
 TRANSCRIBED_FROM: Final[Mapping[str, str]] = MappingProxyType(
     {
         "S01": "3185b0edf7ef7e1cfcb1b6a18991f3ad6d497d6cfd6cde7db0959a6ea9b8983d",
-        "S01-T": "6f729fc9e43cffd93a39c5ae9d19bcfcffb23846354eee1acf13c7ff642686a1",
-        "S02": "d3c2415c008b25c0a5156e09101b0e97a3567aa9fa84896d5a03968c6da9675a",
+        "S01-T": "6a13977b72c89fd16cd47e4c7286016412e6bb6c67e28e28cbbe853ff739587a",
+        "S02": "c3da64cd43b866f0a696a39ee489ef2f90ad16636a7f99874220d7951738319c",
         "S02-T": "c1b53f58fdd95d9885a98cb957cea36cdbff7b1dfddda1586d4066392ad4c531",
         "S03": "9dba67586d1e47d4cd2e55f730e321a0bc4f25c3fa3fec4fc3056478266f58fc",
         "S03-T": "3e8ad02b714871a41cdf5c7295f44e358ab824fd4690cb2b5967a9c7848e653d",

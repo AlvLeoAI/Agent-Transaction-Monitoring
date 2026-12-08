@@ -47,6 +47,7 @@ from evals.generators import (
     invariant_problems,
 )
 from evals.graders import grade_all
+from evals.hypotheses import DEFAULT_HYPOTHESES, HypothesesError, HypothesesRef, resolve
 from evals.records import (
     CONFIG_FILENAME,
     REPORT_FILENAME,
@@ -148,6 +149,12 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--max-tokens", type=int, default=None)
     parser.add_argument("--max-cost-micro-usd", type=int, default=None)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument(
+        "--hypotheses",
+        type=Path,
+        default=DEFAULT_HYPOTHESES,
+        help="committed hypotheses document the run tests (path from the repository root)",
+    )
     parser.add_argument("--confirm", action="store_true", help="make the calls")
     args = parser.parse_args(argv)
     if args.runs < 1:
@@ -162,8 +169,14 @@ def main(
     *,
     client_factory: Callable[[Settings], MessagesClient] = build_messages_client,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    hypotheses: Callable[[Path], HypothesesRef] = resolve,
 ) -> int:
     args = parse_args(argv)
+    try:
+        hypotheses_ref = hypotheses(args.hypotheses)
+    except HypothesesError as exc:
+        print(f"refusing to run: {exc}")
+        return 1
     seeds = load_seeds()
     problems = label_problems(seeds)
     if problems:
@@ -195,7 +208,9 @@ def main(
         f"{args.runs} runs = {est.calls} calls\n"
         f"estimated cost: about {est.expected_micro_usd} micro-USD expected, "
         f"{est.worst_case_micro_usd} worst case (output up to max_tokens={settings.max_tokens})\n"
-        f"cost cap: {cap} micro-USD"
+        f"cost cap: {cap} micro-USD\n"
+        f"hypotheses: {hypotheses_ref.path}, added in commit {hypotheses_ref.commit[:12]} "
+        f"({hypotheses_ref.committed_at.isoformat()})"
     )
     if not args.confirm:
         print("no calls made: pass --confirm to run")
@@ -218,6 +233,7 @@ def main(
         variant_count=len(inputs),
         planned_calls=est.calls,
         max_cost_micro_usd=cap,
+        hypotheses=hypotheses_ref,
     )
     # Written before the first call and rewritten at the end, so a run that crashes or is
     # interrupted still leaves its configuration next to the records it wrote.

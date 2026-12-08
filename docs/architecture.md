@@ -311,6 +311,12 @@ written before the first call, so an interrupted run still records what it was.
 `python -m evals.report <run directory>` rebuilds the report offline from those files. The
 runner is never run in CI, and live runs need the owner's explicit approval.
 
+Every live run cites pre-registered hypotheses: `--hypotheses` names the document (by
+default `docs/eval/experiment-hypotheses.md`), and the runner records its path, the commit
+that added it and that commit's date in `config.json` and the report header, instead of
+copying the hypotheses. It refuses to run if the document is missing, untracked or has
+uncommitted changes, so a run can only cite hypotheses that were committed before it.
+
 **Why the runner bypasses gating.** In production, `monitor_transaction` asks the assessor
 only after an alert. The runner asks it about every variant, including those where no rule
 fires (the twins and S07 to S10), with empty findings and no alert ids. Without that, the

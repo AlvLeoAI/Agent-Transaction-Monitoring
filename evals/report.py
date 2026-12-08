@@ -133,6 +133,12 @@ def build_report(
                 ["completed calls", outcome.completed_calls],
                 ["cost cap (micro-USD)", config.max_cost_micro_usd],
                 ["stopped early", outcome.stopped_early or "no"],
+                ["hypotheses", f"`{config.hypotheses.path}`"],
+                [
+                    "hypotheses commit",
+                    f"`{config.hypotheses.commit}` "
+                    f"(committed {config.hypotheses.committed_at.isoformat()})",
+                ],
             ],
         )
     )

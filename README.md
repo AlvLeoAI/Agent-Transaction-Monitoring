@@ -132,8 +132,10 @@ uv run --env-file .env python -m evals.run --prompt v2 --split dev --runs 3 \
 Add `--confirm` to make the calls. `--max-cost-micro-usd` caps the spend (by default, the
 printed worst-case estimate); the runner stops before a call that could cross the cap and
 keeps every record written so far. Output goes to a timestamped directory under
-`evals/runs/` (git-ignored): one JSONL file per run, `config.json` and `report.md`. To
-rebuild a report offline:
+`evals/runs/` (git-ignored): one JSONL file per run, `config.json` and `report.md`. Each
+run cites the committed hypotheses document it tests (`--hypotheses`, by default
+`docs/eval/experiment-hypotheses.md`) and the commit that added it, and refuses to run if
+that document has uncommitted changes. To rebuild a report offline:
 
 ```bash
 uv run python -m evals.report evals/runs/<run directory>

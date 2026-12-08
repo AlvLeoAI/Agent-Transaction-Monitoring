@@ -29,6 +29,9 @@ from evals.generators import (
     TRANSCRIBED_FROM,
     Split,
     Variant,
+    _burst,
+    _gaps,
+    _span,
     build_dataset,
     dataset_sha256,
     edge_variants,
@@ -42,7 +45,7 @@ from isolation_scan import decision_references, forbidden_imports, modules
 
 # Pinned: any change to the generator, the memo library or the seeds changes this hash,
 # so the change is visible in review. Update it deliberately, never to silence a failure.
-DATASET_SHA256 = "a8d6c4037f313f09ba56ea41efc8a6d47798db026eac82f35617a9ca726431f6"
+DATASET_SHA256 = "8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a"
 
 SEEDS = load_seeds()
 BY_ID = {s.seed_id: s for s in SEEDS}
@@ -116,6 +119,32 @@ def test_edge_variants_sit_on_the_range_ends() -> None:
     s03 = by[("S03", Split.EDGE_HIGH)]
     (mandate,) = s03.mandates
     assert 2 * s03.transaction.amount == 7 * mandate.max_amount_per_transaction  # 3.5x
+    for split, amount, days in ((Split.EDGE_LOW, 900, 6), (Split.EDGE_HIGH, 990, 8)):
+        s01_t = by[("S01-T", split)].all_payments()
+        assert {t.amount for t in s01_t} == {amount * ATOMIC_PER_USDC}
+        assert set(_gaps(s01_t)) == {days * 86_400}
+    for split, count, span in ((Split.EDGE_LOW, 30, 29 * 10), (Split.EDGE_HIGH, 36, 35 * 25)):
+        burst = _burst(by[("S02", split)].all_payments(), 25)
+        assert len(burst) == count
+        assert _span(burst) == timedelta(seconds=span) <= timedelta(minutes=15)
+
+
+def test_s02_invariant_rejects_a_burst_outside_30_to_36_payments() -> None:
+    low = next(v for v in EDGES if v.seed_id == "S02" and v.split is Split.EDGE_LOW)
+    first_of_burst = _burst(low.all_payments(), 25)[0]
+    shorter = low.model_copy(
+        update={"history": tuple(t for t in low.history if t is not first_of_burst)}
+    )
+    assert invariant_problems(low) == []
+    assert "entire burst (30 to 36 payments) within 15 minutes" in invariant_problems(shorter)
+
+
+def test_s01_t_invariant_rejects_unequal_installments() -> None:
+    v = first("S01-T")
+    head, *rest = v.history
+    other = head.amount + ATOMIC_PER_CENT
+    unequal = v.model_copy(update={"history": (head.model_copy(update={"amount": other}), *rest)})
+    assert "every payment in [900, 990], equal across the 6" in invariant_problems(unequal)
 
 
 def test_money_is_integer_cents_and_times_are_on_the_simulation_clock() -> None:
