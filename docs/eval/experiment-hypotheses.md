@@ -38,11 +38,11 @@
 | Calls completed | 360 of 360 | 360 of 360 |
 | Validation statuses | 360 `valid` | 358 `valid`, 2 `schema_invalid` |
 | Cost (micro-USD) | 92,264 (per call: mean 256.3, p95 375) | 187,772 (per call: mean 521.6, p95 788) |
-| Variants with the same (risk, typologies) in all 3 runs | 116/120 | 100/120 |
+| Variants whose valid runs all agree on (risk, typologies) | 116/120 | 100/120 (99/120 with all 3 runs valid and agreeing) |
 
 - Both runs: `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`, model `claude-haiku-5-5`, effort `low`, `max_tokens` `2048`, `dev` split, `runs = 3`. Total cost: 280,036 micro-USD.
 - Both runs started at 17:51Z on 2026-12-08 (UTC, from the directory names), after this document was committed in `9712ab5a145f71f7d86db940e9960e551d3f00a2` (2026-12-08T14:46:51-03:00, which is 17:46:51Z). Both `config.json` files and both report headers cite that commit.
-- The two `schema_invalid` records are `v2` run 2, `S07.dev.00` and `S09.dev.00`: `end_turn` responses whose rationale has 608 and 620 characters, over the 600-character limit. They are stored and not graded. Recall and risk accuracy count valid outputs only, so `S07` and `S09` have 23 graded cases under `v2` instead of 24.
+- The two `schema_invalid` records are `v2` run 2, `S07.dev.00` and `S09.dev.00`: `end_turn` responses whose rationale has 608 and 620 characters, over the 600-character limit. They are stored and not graded. Recall and risk accuracy count valid outputs only, so `S07` and `S09` have 23 graded cases under `v2` instead of 24. Consistency also counts valid runs only: `S09.dev.00` agrees 2 of 2 and counts as agreeing, `S07.dev.00` agrees 1 of 2.
 
 #### H1 (preliminary): holds
 
