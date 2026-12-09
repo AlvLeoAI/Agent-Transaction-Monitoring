@@ -3,7 +3,7 @@
 > Status: Phase 2a. A deterministic rule engine raises alerts and makes the initial decision.
 > An optional Claude call adds an advisory `ModelAssessment`. Phase 2a adds a labeled eval
 > dataset, prompt v2 with bounded context, code graders and a live eval runner. Experiment 1
-> (prompt v1 vs v2) has been run; its preliminary results are recorded in
+> (prompt v1 vs v2) has been run; its audited results are recorded in
 > `docs/eval/experiment-hypotheses.md`, not here. There is no storage and no API.
 
 ## Core principle
@@ -367,5 +367,3 @@ Model cost is also an integer, in micro-USD.
 - Storage for alerts, decisions and assessments.
 - An `application_policy` step that could weigh an assessment; today nothing consumes one.
 - A model grader for rationale groundedness (Phase 2b).
-- Audited eval results: Experiment 1's results are preliminary until the graders are
-  audited (`docs/eval/experiment-hypotheses.md`).

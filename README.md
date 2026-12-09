@@ -28,9 +28,9 @@ What exists today:
   (`docs/eval/seed-scenarios.md`), expanded deterministically into 180 variants (8 dev and
   4 holdout per seed), each checked against its seed's invariant and expected rules.
 - Code graders and a live eval runner with a budget guard, in a top-level `evals` package
-  that is not shipped in the wheel. Experiment 1 (prompt v1 vs v2) has been run; its
-  results are preliminary until the graders are audited, and are recorded in
-  `docs/eval/experiment-hypotheses.md`.
+  that is not shipped in the wheel. Experiment 1 (prompt v1 vs v2) has been run and its
+  results audited (`docs/audits/phase-2a.md`, `docs/audits/phase-2a-reaudit.md`); they are
+  recorded in `docs/eval/experiment-hypotheses.md`.
 - Synthetic fixtures: normal, out-of-mandate, structuring-like, and a prompt-injection memo
   (`tests/fixtures/`).
 - An explicit currency allow-list (`USDC`, `SIM-USDC`) with per-currency decimal scales.
@@ -41,8 +41,9 @@ What exists today:
 
 This is a portfolio project, not a compliance product. Today it does **not**:
 
-- report audited measurements of the model's assessments: Experiment 1's results are
-  preliminary until the graders are audited (see `docs/eval/experiment-hypotheses.md`);
+- report model quality beyond one audited experiment: Experiment 1 measured one model on
+  the dev split, and the holdout split has not been run (see
+  `docs/eval/experiment-hypotheses.md`);
 - let a model assessment influence any decision (there is no policy step that reads one);
 - screen against sanctions lists or use any real customer data;
 - ingest Agent-Payments-Lab exports, persist data, or expose an API.

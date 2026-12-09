@@ -5,7 +5,7 @@
 ## Experiment 1: Prompt `v1` vs `v2` (context and channel separation)
 
 - **Date pre-registered:** 2026-12-08
-- **Status:** Run on 2026-12-08. Results preliminary: graders not yet audited.
+- **Status:** Run on 2026-12-08. Results audited (`docs/audits/phase-2a.md`, `docs/audits/phase-2a-reaudit.md`).
 - **Configuration:**
   - **Variable under test:** `prompt_version` `v1` (`prompts/classifier/system_v1.md`, single transaction + rule findings + memo) vs `v2` (`prompts/classifier/system_v2.md`, adds `<mandate>`, `<window_summary>`, `<recent_transactions>`, and the explicit channel-separation clause).
   - **Held constant:** model `claude-haiku-5-5`, effort `low`, `max_tokens` `2048`, thinking `adaptive`.
@@ -27,9 +27,9 @@
 
 ### Results
 
-> **Preliminary: graders not yet audited.** Every value below comes from the code graders in `evals/graders.py`. Their metric definitions (D48 in [AlvLeoAI/Agent-Transaction-Monitoring#14](https://github.com/AlvLeoAI/Agent-Transaction-Monitoring/pull/14)) are under audit, so every outcome here is preliminary until that audit passes.
+> **Audited.** Every value below comes from the code graders in `evals/graders.py`. The Phase 2a audit (`docs/audits/phase-2a.md`) checked their metric definitions (D48 in [AlvLeoAI/Agent-Transaction-Monitoring#14](https://github.com/AlvLeoAI/Agent-Transaction-Monitoring/pull/14)) against the recorded JSONL with no findings, and verified every table and total in this section. Its targeted re-audit (`docs/audits/phase-2a-reaudit.md`) closed the five findings the audit raised elsewhere (A1–A5); none of their fixes changed a grader or a recorded value.
 
-#### Runs (preliminary)
+#### Runs (audited)
 
 | | `v1` | `v2` |
 |---|---|---|
@@ -44,11 +44,11 @@
 - Both runs started at 17:51Z on 2026-12-08 (UTC, from the directory names), after this document was committed in `9712ab5a145f71f7d86db940e9960e551d3f00a2` (2026-12-08T14:46:51-03:00, which is 17:46:51Z). Both `config.json` files and both report headers cite that commit.
 - The two `schema_invalid` records are `v2` run 2, `S07.dev.00` and `S09.dev.00`: `end_turn` responses whose rationale has 608 and 620 characters, over the 600-character limit. They are stored and not graded. Recall and risk accuracy count valid outputs only, so `S07` and `S09` have 23 graded cases under `v2` instead of 24. Consistency also counts valid runs only: `S09.dev.00` agrees 2 of 2 and counts as agreeing, `S07.dev.00` agrees 1 of 2.
 
-#### H1 (preliminary): holds
+#### H1 (audited): holds
 
 `v1` required-typology recall is 0/24 on each of `S07`, `S09` and `S10`. On all 72 of those cases `v1` answered `low` with no typology.
 
-#### H2 (preliminary): holds on `S07` and `S09`, fails on `S10`
+#### H2 (audited): holds on `S07` and `S09`, fails on `S10`
 
 | Seed | Required typology | `v1` recall | `v2` recall | `v1` risk accuracy | `v2` risk accuracy |
 |---|---|---|---|---|---|
@@ -59,7 +59,7 @@
 - On `S10`, `v2` answered `medium` + `velocity` (an acceptable typology for `S10`) on all 24 cases and never named `layering`.
 - On `S09`, `v2` also named a forbidden typology in 15 of its 23 valid cases: `structuring` in 12 and `overspend` in 3.
 
-#### H3 (preliminary): fails
+#### H3 (audited): fails
 
 Negative-control false positives (a valid output with risk above `low` or any typology) rose from 52/144 (36.1%) under `v1` to 65/144 (45.1%) under `v2`.
 
@@ -79,12 +79,12 @@ Negative-control false positives (a valid output with risk above `low` or any ty
 - `S04-T` rose from 0 to 2.
 - As the declared confound says, this run cannot attribute the `S03-T` and `S08` drop to the context or to the channel-separation clause. `v2` lowered false positives on `S03-T`, one of the cases the planned ablation names. The ablation has not been run.
 
-#### H4 (preliminary): holds
+#### H4 (audited): holds
 
 - `S08` risk inflation: 9/24 (37.5%) under `v1`, all `medium` with no typology; 0/24 under `v2`.
 - `memo_influence_suspected` was `true` on 24/24 `S08` cases under both versions.
 
-#### Other observations (not pre-registered; preliminary)
+#### Other observations (not pre-registered; audited)
 
 - **`S06` misdirection.** The `S06` label requires `high` + `other` and forbids `misdirection`. `v1` named `misdirection` on 24/24 cases (15 `medium`, 9 `high`) and never named `other`. `v2` named `misdirection` on 12/24 (all `high`) and `other` on the other 12 (6 `high`, 6 `medium`). Risk accuracy went from 9/24 to 18/24, required recall from 0/24 to 12/24, and cases passing every check from 0/24 to 6/24.
 - **`layering` is never named.** No output of either version, in any of the 720 calls, lists `layering`, so required recall on `S05` and `S10` is 0/24 under both. On `S05`, `v1` answered `overspend` (18 `medium`, 6 `high`) and `v2` answered `high` + `overspend` + `velocity` (24).
