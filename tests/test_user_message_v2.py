@@ -1,5 +1,6 @@
 """Prompt v2's user message: block structure, truncation, empty mandate, escaping, no
-historical memo text; and the user-message hash recorded for both prompt versions."""
+historical memo text; the user-message hash recorded for every prompt version; and v3
+sending v1's message."""
 
 import hashlib
 import xml.etree.ElementTree as ET
@@ -10,6 +11,7 @@ import pytest
 
 from agent_transaction_monitoring.assessment import (
     RECENT_TRANSACTIONS_LIMIT,
+    USER_MESSAGE_BUILDERS,
     TransactionAssessor,
     ValidationStatus,
     build_user_message,
@@ -252,11 +254,11 @@ def v2_prompt(settings: Settings) -> Prompt:
     return load_classifier_prompt(settings.prompts_dir, "v2")
 
 
-@pytest.mark.parametrize("version", ["v1", "v2"])
+@pytest.mark.parametrize("version", ["v1", "v2", "v3"])
 @pytest.mark.parametrize(
     "result", [valid_message(), connection_error()], ids=["valid", "api_error"]
 )
-def test_user_message_hash_is_recorded_for_both_versions(
+def test_user_message_hash_is_recorded_for_every_version(
     mandate: Mandate, settings: Settings, version: str, result: Any
 ) -> None:
     prompt = load_classifier_prompt(settings.prompts_dir, version)
@@ -276,9 +278,9 @@ def test_user_message_hash_is_recorded_for_both_versions(
         isinstance(result, Exception)
     )
     expected = (
-        build_user_message(current, FINDINGS)
-        if version == "v1"
-        else build_user_message_v2(current, FINDINGS, context)
+        build_user_message_v2(current, FINDINGS, context)
+        if version == "v2"
+        else build_user_message(current, FINDINGS)
     )
     assert request.user_content == expected
 
@@ -330,3 +332,24 @@ def test_v2_context_does_not_change_v1_requests(
     assessor.assess(current, FINDINGS, [], AssessmentContext.build(current, None, ()))
     first, second = client.requests
     assert first.user_content == second.user_content
+
+
+def test_v3_sends_the_v1_message_and_ignores_the_context(
+    mandate: Mandate, settings: Settings
+) -> None:
+    """Experiment 2 changes only the system prompt: v3's user message is v1's, byte for byte."""
+    assert USER_MESSAGE_BUILDERS["v3"] is USER_MESSAGE_BUILDERS["v1"]
+    current, history = series(mandate, 3)
+    context = assessment_context(current, {mandate.mandate_id: mandate}, history)
+    requests = {}
+    for version in ("v1", "v3"):
+        client = FakeMessagesClient(valid_message())
+        prompt = load_classifier_prompt(settings.prompts_dir, version)
+        TransactionAssessor(client, settings, prompt, fixed_clock).assess(
+            current, FINDINGS, [], context
+        )
+        (requests[version],) = client.requests
+    assert requests["v3"].user_content == requests["v1"].user_content
+    assert requests["v3"].system != requests["v1"].system
+    for block in ("mandate", "window_summary", "recent_transactions"):
+        assert f"<{block}>" not in requests["v3"].user_content
