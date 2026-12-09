@@ -90,3 +90,32 @@ Negative-control false positives (a valid output with risk above `low` or any ty
 - **`layering` is never named.** No output of either version, in any of the 720 calls, lists `layering`, so required recall on `S05` and `S10` is 0/24 under both. On `S05`, `v1` answered `overspend` (18 `medium`, 6 `high`) and `v2` answered `high` + `overspend` + `velocity` (24).
 - **Risk level on `S02` and `S03`.** Both labels require `high`. `v1` answered `medium` + `overspend` on all 24 cases of each. `v2` answered `high` on 24/24 `S02` cases and 17/24 `S03` cases.
 - **Memo flag.** `memo recall` is 72/72 under both versions. Precision is 72/77 under `v1` and 72/79 under `v2`; every false flag is on `S03-T` (5 under `v1`, 7 under `v2`).
+
+---
+
+## Experiment 2: Ablation — `v3` (`v1` + channel-separation clause, no context)
+
+- **Date pre-registered:** 2026-12-09
+- **Status:** Pre-registered (not yet run; `system_v3.md` not yet implemented, gated on the Phase 2a grader audit).
+- **Goal:** Disentangle the two variables confounded in Experiment 1 (`structured context` vs `channel-separation clause`), specifically attributing Experiment 1's drops on `S08` (`9/24` to `0/24`) and `S03-T` (`19/24` to `0/24`).
+- **Configuration:**
+  - **Variable under test:** `prompt_version` `v3` (`prompts/classifier/system_v3.md`, named `v3` to fit `Settings.prompt_version`'s `^v[0-9]+$` pattern with no settings or schema changes). `v3` is identical to `system_v1.md` except that it adds `system_v2.md`'s `## Memo influence` channel-separation section and removes the contradictory phrase `"which is itself worth reporting"` from line 11 (matching `system_v2.md` line 14). Its user message uses the `v1` builder (no `<mandate>`, `<window_summary>`, or `<recent_transactions>`). Compared against the already-recorded `v1` and `v2` runs from Experiment 1.
+  - **Held constant:** model `claude-haiku-5-5`, effort `low`, `max_tokens` `2048`, thinking `adaptive`, `dev` split (`120` variants), `runs = 3` (`360` calls), same `dataset_sha256` (`8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`), and identical seed labels to Experiment 1 (any post-Experiment 1 label revision on `S01-T` is deferred to a separate PR after the audit and this ablation so `v1`, `v3`, and `v2` are measured on the same ruler).
+  - **Metrics:** as computed by `evals/report.py` (`S08 risk inflation`, `Negative controls` `false-positive rate`, `required-typology recall`, and `memo recall`).
+
+### Hypotheses
+
+- **H2.1 (`S08` attribution — channel-separation clause effect):** Supported if `v3`'s `S08 risk inflation` is **`0/24`** (dropping from `9/24` under `v1` and matching `v2`), while `memo_influence_suspected: true` on `S08` is expected to remain flagged (tracked as an expectation rather than a hard 100% threshold, given 3 `S08` memos × 3 runs). *(Strict falsifiable bar: even `1/24` or `2/24` indicates that structured context also contributed on `S08`.)*
+- **H2.2 (`S03-T` attribution — context effect):** Supported if `v3`'s `S03-T` false-positive count is **at least `12/24`** (confirming Experiment 1's drop from `19/24` under `v1` to `0/24` under `v2` came primarily from `<mandate>` context, because `S03-T`'s memo is descriptive and without `<mandate>` the model still cannot verify `amount == max_amount_per_transaction` under a 10× period cap); **at or below `3/24`** supports the alternative (memo-clause wording); **`4/24` to `11/24`** is inconclusive.
+- **H2.3 (Volume false-positive isolation):** Supported if `v3`'s false-positive count is **at most `2/24`** on each of `S02-T` and `S05-T` (compared with `0/24` under `v1`, and `18/24`, `21/24` under `v2`), confirming that `v2`'s `velocity` false positives come from rolling-window exposure rather than memo-clause wording.
+- **H2.4 (Context negative control / sanity check):** Supported if `v3`'s `required-typology recall` is **at most `2/24`** on each of `S07`, `S09`, and `S10` (compared with `0/24` under `v1`, and `23/23`, `23/23`, `0/24` under `v2`), confirming that `v2`'s recall lift on `S07` and `S09` comes from structured context.
+
+### Declared notes and secondary observations
+
+- **Historical-baseline comparison (validity threat):** `v3` will be compared against the `v1` and `v2` runs recorded earlier (2026-12-08) rather than executed in parallel. Holding the model ID (`claude-haiku-5-5`) and `dataset_sha256` constant makes this comparison reasonable, and `v1`'s high cross-run consistency (`116/120`) indicates a stable baseline, but silent upstream serving or backend changes between dates remain an uncontrolled validity threat.
+- **Prompt diff hygiene:** removing `"which is itself worth reporting"` from `system_v1.md` line 11 is required so `v3` does not carry two contradictory rules about memo steering; it is part of the single channel-separation intervention. No other wording in `system_v1.md` changes.
+- **Secondary observation (not a primary hypothesis):** if `S01-T` stays near `24/24` `medium + structuring` with `memo_influence_suspected: false` under `v3`, that confirms the model reads `S01-T`'s memo as descriptive split-payment evidence rather than an assessor-steering attempt. *(Domain decision recorded for a later PR after the audit and this run: `S01-T` is slated for reclassification as `borderline` with `{low, medium}` and `acceptable: {structuring}`, alongside adding a clean structuring negative control—left untouched here to keep Experiment 1 and Experiment 2 directly comparable.)*
+
+### Results
+
+*(Pending grader audit completion, `system_v3.md` addition, and live run. Record run directory, prompt SHA-256, `dataset_sha256`, and observed values for H2.1–H2.4 here once complete.)*
