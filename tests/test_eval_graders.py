@@ -417,6 +417,14 @@ def test_report_has_every_section_in_order_and_the_configuration() -> None:
     assert "Fewer than two valid runs per variant" in report
 
 
+def test_report_names_the_experiment_when_the_run_has_one() -> None:
+    with_id = config(hypotheses=HYPOTHESES.model_copy(update={"experiment": "2"}))
+    header = build_report(with_id, OUTCOME, [], SEEDS).split("## Outcomes by status")[0]
+    assert "| experiment | 2 |\n| hypotheses | `docs/eval/experiment-hypotheses.md` |" in header
+    without = build_report(config(), OUTCOME, [], SEEDS)
+    assert "| experiment |" not in without
+
+
 def test_report_shows_why_a_run_stopped_early() -> None:
     stopped = OUTCOME.model_copy(update={"stopped_early": "cost cap: 400 micro-USD spent"})
     report = build_report(config(), stopped, [], SEEDS)

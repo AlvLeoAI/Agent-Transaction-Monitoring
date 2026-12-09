@@ -1,7 +1,7 @@
 """Live eval runner. On demand only: never in CI, and never without ``--confirm``.
 
-    uv run --env-file .env python -m evals.run --prompt v2 --split dev --runs 3 \\
-        --model claude-haiku-5-5 --effort low            # prints the plan and stops
+    uv run --env-file .env python -m evals.run --experiment 1 --prompt v2 --split dev \\
+        --runs 3 --model claude-haiku-5-5 --effort low   # prints the plan and stops
     ... --confirm                                         # makes the calls
 
 Before any call it prints the number of calls and an estimated cost, and stops unless
@@ -155,6 +155,12 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=DEFAULT_HYPOTHESES,
         help="committed hypotheses document the run tests (path from the repository root)",
     )
+    parser.add_argument(
+        "--experiment",
+        required=True,
+        help="experiment id; the cited version of the hypotheses document must have its "
+        "'## Experiment <id>' section",
+    )
     parser.add_argument("--confirm", action="store_true", help="make the calls")
     args = parser.parse_args(argv)
     if args.runs < 1:
@@ -169,11 +175,11 @@ def main(
     *,
     client_factory: Callable[[Settings], MessagesClient] = build_messages_client,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-    hypotheses: Callable[[Path], HypothesesRef] = resolve,
+    hypotheses: Callable[[Path, str], HypothesesRef] = resolve,
 ) -> int:
     args = parse_args(argv)
     try:
-        hypotheses_ref = hypotheses(args.hypotheses)
+        hypotheses_ref = hypotheses(args.hypotheses, args.experiment)
     except HypothesesError as exc:
         print(f"refusing to run: {exc}")
         return 1
@@ -209,8 +215,8 @@ def main(
         f"estimated cost: about {est.expected_micro_usd} micro-USD expected, "
         f"{est.worst_case_micro_usd} worst case (output up to max_tokens={settings.max_tokens})\n"
         f"cost cap: {cap} micro-USD\n"
-        f"hypotheses: {hypotheses_ref.path}, added in commit {hypotheses_ref.commit[:12]} "
-        f"({hypotheses_ref.committed_at.isoformat()})"
+        f"hypotheses: experiment {hypotheses_ref.experiment} in {hypotheses_ref.path} "
+        f"at commit {hypotheses_ref.commit[:12]} ({hypotheses_ref.committed_at.isoformat()})"
     )
     if not args.confirm:
         print("no calls made: pass --confirm to run")

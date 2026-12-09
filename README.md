@@ -126,7 +126,7 @@ run in CI. Without `--confirm` it only prints the plan: the number of calls and 
 cost.
 
 ```bash
-uv run --env-file .env python -m evals.run --prompt v2 --split dev --runs 3 \
+uv run --env-file .env python -m evals.run --experiment 1 --prompt v2 --split dev --runs 3 \
   --model claude-haiku-5-5 --effort low
 ```
 
@@ -135,9 +135,11 @@ printed worst-case estimate); the runner stops before a call that could cross th
 keeps every record written so far. Output goes to a timestamped directory under
 `evals/runs/` (git-ignored, except Experiment 1's two run directories, which are
 committed): one JSONL file per run, `config.json` and `report.md`. Each
-run cites the committed hypotheses document it tests (`--hypotheses`, by default
-`docs/eval/experiment-hypotheses.md`) and the commit that added it, and refuses to run if
-that document has uncommitted changes. To rebuild a report offline:
+run names the experiment it tests (`--experiment`, required) and cites the committed
+hypotheses document (`--hypotheses`, by default `docs/eval/experiment-hypotheses.md`) at
+the latest commit that touched it. It refuses to run if that document has uncommitted
+changes or if the cited version has no `## Experiment <id>` section for the experiment.
+To rebuild a report offline:
 
 ```bash
 uv run python -m evals.report evals/runs/<run directory>

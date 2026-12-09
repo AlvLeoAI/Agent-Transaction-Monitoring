@@ -133,6 +133,13 @@ def build_report(
                 ["completed calls", outcome.completed_calls],
                 ["cost cap (micro-USD)", config.max_cost_micro_usd],
                 ["stopped early", outcome.stopped_early or "no"],
+                # Runs recorded before --experiment existed (Experiment 1) have no id, and
+                # their reports keep rebuilding byte for byte.
+                *(
+                    [["experiment", config.hypotheses.experiment]]
+                    if config.hypotheses.experiment is not None
+                    else []
+                ),
                 ["hypotheses", f"`{config.hypotheses.path}`"],
                 [
                     "hypotheses commit",

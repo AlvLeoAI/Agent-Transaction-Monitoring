@@ -300,7 +300,7 @@ until it exists, the report says so.
 ### Live runner
 
 ```bash
-uv run --env-file .env python -m evals.run --prompt v2 --split dev --runs 3 \
+uv run --env-file .env python -m evals.run --experiment 1 --prompt v2 --split dev --runs 3 \
   --model claude-haiku-5-5 --effort low            # prints the plan, makes no calls
 ```
 
@@ -314,11 +314,18 @@ written before the first call, so an interrupted run still records what it was.
 `python -m evals.report <run directory>` rebuilds the report offline from those files. The
 runner is never run in CI, and live runs need the owner's explicit approval.
 
-Every live run cites pre-registered hypotheses: `--hypotheses` names the document (by
-default `docs/eval/experiment-hypotheses.md`), and the runner records its path, the commit
-that added it and that commit's date in `config.json` and the report header, instead of
-copying the hypotheses. It refuses to run if the document is missing, untracked or has
-uncommitted changes, so a run can only cite hypotheses that were committed before it.
+Every live run cites pre-registered hypotheses: `--experiment` (required) names the
+experiment and `--hypotheses` the document (by default
+`docs/eval/experiment-hypotheses.md`). The runner records the experiment id, the document's
+path, the latest commit that touched the document when the run started and that commit's
+date in `config.json` and the report header, instead of copying the hypotheses. It refuses
+to run if the path is outside the repository, the document is missing, untracked or has
+uncommitted changes, or the cited commit's version has no `## Experiment <id>` section for
+that experiment, so a run can only cite hypotheses that were committed before it. Citing
+the latest commit rather than the one that created the document means a later experiment
+added to the same file cites a version that contains it (audit finding A2 in
+`docs/audits/phase-2a.md`). Experiment 1's runs predate `--experiment`: their citation is
+kept as recorded, with no experiment id.
 
 **Why the runner bypasses gating.** In production, `monitor_transaction` asks the assessor
 only after an alert. The runner asks it about every variant, including those where no rule

@@ -56,7 +56,7 @@ uv lock --check           # lockfile in sync with pyproject.toml
 uv build --wheel -o dist && uv run --isolated --no-project --python 3.12 \
   --with dist/*.whl python -I scripts/check_wheel_prompts.py   # prompts ship in the wheel
 gitleaks git --redact --verbose .   # secret scan, full history (gitleaks 8.30.1)
-uv run --env-file .env python -m evals.run --prompt v2 --split dev --runs 3 \
+uv run --env-file .env python -m evals.run --experiment 1 --prompt v2 --split dev --runs 3 \
   --model claude-haiku-5-5 --effort low   # eval plan only; --confirm calls the API (approval)
 uv run python -m evals.report evals/runs/<dir>   # rebuild a run's report offline
 ```

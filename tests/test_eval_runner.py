@@ -56,17 +56,25 @@ HYPOTHESES = HypothesesRef(
     path="docs/eval/experiment-hypotheses.md",
     commit="9712ab5a145f71f7d86db940e9960e551d3f00a2",
     committed_at=datetime(2026, 12, 8, 17, 46, 51, tzinfo=UTC),
+    experiment="1",
 )
 
 
-def committed_hypotheses(path: Path) -> HypothesesRef:
+def committed_hypotheses(path: Path, experiment: str) -> HypothesesRef:
     """Stands in for git, so these tests do not depend on the checkout's state."""
-    assert path == DEFAULT_HYPOTHESES
+    assert (path, experiment) == (DEFAULT_HYPOTHESES, "1")
     return HYPOTHESES
 
 
-def run_main(tmp_path: Path, *args: str, factory: Any = None, hypotheses: Any = None) -> int:
-    argv = ["--output-dir", str(tmp_path / "runs"), *args]
+def run_main(
+    tmp_path: Path,
+    *args: str,
+    factory: Any = None,
+    hypotheses: Any = None,
+    experiment: str | None = "1",
+) -> int:
+    named = ["--experiment", experiment] if experiment is not None else []
+    argv = ["--output-dir", str(tmp_path / "runs"), *named, *args]
     return main(
         argv,
         client_factory=factory or refuse_to_build,
@@ -92,14 +100,17 @@ def test_without_confirm_it_prints_the_plan_and_makes_no_calls(
     assert "120 variants x 3 runs = 360 calls" in out
     assert "estimated cost: about" in out and "worst case" in out
     assert "no calls made: pass --confirm to run" in out
-    assert "hypotheses: docs/eval/experiment-hypotheses.md, added in commit 9712ab5a145f" in out
+    assert (
+        "hypotheses: experiment 1 in docs/eval/experiment-hypotheses.md at commit 9712ab5a145f"
+        in out
+    )
     assert not (tmp_path / "runs").exists()
 
 
 def test_it_refuses_to_run_without_committed_hypotheses(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def uncommitted(path: Path) -> HypothesesRef:
+    def uncommitted(path: Path, experiment: str) -> HypothesesRef:
         raise HypothesesError(f"hypotheses document {path} has uncommitted changes")
 
     code = run_main(tmp_path, "--prompt", "v2", "--confirm", hypotheses=uncommitted)
@@ -108,15 +119,48 @@ def test_it_refuses_to_run_without_committed_hypotheses(
     assert not (tmp_path / "runs").exists()
 
 
-def test_the_hypotheses_flag_names_another_document(tmp_path: Path) -> None:
-    seen: list[Path] = []
+def test_the_hypotheses_and_experiment_flags_reach_the_resolver(tmp_path: Path) -> None:
+    seen: list[tuple[Path, str]] = []
 
-    def record(path: Path) -> HypothesesRef:
-        seen.append(path)
+    def record(path: Path, experiment: str) -> HypothesesRef:
+        seen.append((path, experiment))
         return HYPOTHESES
 
-    run_main(tmp_path, "--prompt", "v2", "--hypotheses", "docs/other.md", hypotheses=record)
-    assert seen == [Path("docs/other.md")]
+    run_main(
+        tmp_path,
+        "--prompt",
+        "v2",
+        "--hypotheses",
+        "docs/other.md",
+        hypotheses=record,
+        experiment="2",
+    )
+    assert seen == [(Path("docs/other.md"), "2")]
+
+
+def test_the_experiment_flag_is_required(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Audit Phase 2a, A2: a run must say which experiment's hypotheses it tests.
+    with pytest.raises(SystemExit) as exc:
+        run_main(tmp_path, "--prompt", "v2", experiment=None)
+    assert exc.value.code == 2
+    assert "--experiment" in capsys.readouterr().err
+    assert not (tmp_path / "runs").exists()
+
+
+EXPERIMENT_1_RUNS = ("20261208T175142Z-v1-dev", "20261208T175144Z-v2-dev")
+
+
+@pytest.mark.parametrize("name", EXPERIMENT_1_RUNS)
+def test_experiment_1_keeps_its_recorded_citation(name: str) -> None:
+    # Recorded before --experiment existed: no id, the same commit, the same report.
+    directory = runner.DEFAULT_OUTPUT_DIR / name
+    summary = RunSummary.model_validate_json((directory / CONFIG_FILENAME).read_bytes())
+    assert summary.config.hypotheses == HYPOTHESES.model_copy(update={"experiment": None})
+    report = (directory / REPORT_FILENAME).read_text(encoding="utf-8")
+    assert report_for_directory(directory) == report
+    assert "| experiment |" not in report
 
 
 def test_the_holdout_split_has_60_variants(
