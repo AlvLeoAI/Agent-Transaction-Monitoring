@@ -246,7 +246,27 @@ class AssessmentContext(FrozenModel):
 
     @classmethod
     def build(cls, tx: Transaction, mandate: Mandate | None, prior: Sequence[Transaction]) -> Self:
-        """Context for ``tx`` from its governing mandate and the window's prior payments."""
+        """Context for ``tx`` from its governing mandate and the window's prior payments.
+
+        Refuses anything that cannot be ``tx``'s own: a mandate other than the one ``tx``
+        names or in another currency, and a prior payment by another agent, under another
+        mandate, in another currency, or that is ``tx`` itself. ``PriorTransaction`` drops
+        those fields, so this is the last point where they can be checked.
+        """
+        if mandate is not None:
+            if mandate.mandate_id != tx.mandate_id:
+                raise ValueError("the context mandate must be the one the transaction names")
+            if mandate.currency != tx.currency:
+                raise ValueError("the context mandate must be in the transaction's currency")
+        for t in prior:
+            if t.transaction_id == tx.transaction_id:
+                raise ValueError("the window cannot contain the evaluated transaction")
+            if t.agent_id != tx.agent_id:
+                raise ValueError("window transactions must belong to the paying agent")
+            if mandate is not None and t.mandate_id != mandate.mandate_id:
+                raise ValueError("window transactions must be under the context mandate")
+            if t.currency != tx.currency:
+                raise ValueError("window transactions must be in the transaction's currency")
         return cls(
             agent_id=tx.agent_id,
             evaluated_at=tx.initiated_at,

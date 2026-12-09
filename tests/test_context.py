@@ -75,9 +75,42 @@ def test_prior_transactions_carry_no_memo() -> None:
 
 
 def test_context_refuses_another_agents_mandate(mandate: Mandate) -> None:
-    current = tx_at(mandate, 0, 10, agent_id="agent-other", mandate_id=None)
+    # The transaction names the mandate, but the mandate belongs to another agent.
+    current = tx_at(mandate, 0, 10, agent_id="agent-other")
     with pytest.raises(ValidationError, match="belong to the paying agent"):
         AssessmentContext.build(current, mandate, [])
+
+
+def test_context_refuses_a_mandate_the_transaction_does_not_name(mandate: Mandate) -> None:
+    for overrides in ({"mandate_id": None}, {"mandate_id": "m-other"}):
+        current = tx_at(mandate, 0, 10, **overrides)
+        with pytest.raises(ValueError, match="the one the transaction names"):
+            AssessmentContext.build(current, mandate, [])
+
+
+def test_context_refuses_a_mandate_in_another_currency(mandate: Mandate) -> None:
+    current = tx_at(mandate, 0, 10, currency="SIM-USDC")
+    with pytest.raises(ValueError, match="mandate must be in the transaction's currency"):
+        AssessmentContext.build(current, mandate, [])
+
+
+FOREIGN_PRIORS = {
+    "another agent": ({"agent_id": "agent-other"}, "belong to the paying agent"),
+    "another mandate": ({"mandate_id": "m-other"}, "under the context mandate"),
+    "no mandate": ({"mandate_id": None}, "under the context mandate"),
+    "another currency": ({"currency": "SIM-USDC"}, "transactions must be in the"),
+    "the evaluated transaction": ({"transaction_id": "tx-0000"}, "evaluated transaction"),
+}
+
+
+@pytest.mark.parametrize(("overrides", "message"), FOREIGN_PRIORS.values(), ids=FOREIGN_PRIORS)
+def test_context_refuses_a_prior_payment_that_is_not_the_agents_own(
+    mandate: Mandate, overrides: dict[str, Any], message: str
+) -> None:
+    current = tx_at(mandate, 0, 10)
+    prior = [tx_at(mandate, 30, 20), tx_at(mandate, 10, 30, **overrides)]
+    with pytest.raises(ValueError, match=message):
+        AssessmentContext.build(current, mandate, prior)
 
 
 def test_context_without_a_mandate_has_no_window(mandate: Mandate) -> None:
