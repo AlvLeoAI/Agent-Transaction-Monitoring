@@ -1,0 +1,26 @@
+{
+  "config": {
+    "prompt_version": "v2",
+    "prompt_sha256": "532cadc91fb2b92259b2a3504028464d37f25a62fb42a1781f0b43ea65fb9bce",
+    "model": "claude-haiku-5-5",
+    "effort": "low",
+    "max_tokens": 2048,
+    "runs": 3,
+    "split": "dev",
+    "dataset_sha256": "8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a",
+    "dataset_seed": "atm-phase2-dataset-v1",
+    "variant_count": 120,
+    "planned_calls": 360,
+    "max_cost_micro_usd": 529377,
+    "hypotheses": {
+      "path": "docs/eval/experiment-hypotheses.md",
+      "commit": "9712ab5a145f71f7d86db940e9960e551d3f00a2",
+      "committed_at": "2026-12-08T14:46:51-03:00"
+    }
+  },
+  "outcome": {
+    "completed_calls": 360,
+    "total_cost_micro_usd": 187772,
+    "stopped_early": null
+  }
+}

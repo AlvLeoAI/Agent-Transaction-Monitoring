@@ -48,7 +48,7 @@ known-local-folder = ["isolation_scan", "support"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "scripts"]
+files = ["src", "tests", "scripts", "evals"]
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
 
@@ -59,6 +59,8 @@ warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The repository root, so tests can import the evals/ package (not shipped in the wheel).
+pythonpath = ["."]
 addopts = "--strict-markers"
 markers = [
     "integration: tests that need external services; never run in CI by default",

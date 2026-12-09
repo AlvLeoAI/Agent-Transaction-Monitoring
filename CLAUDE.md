@@ -18,8 +18,21 @@ Consequences for code:
 
 ## Current phase
 
-Phase 1: deterministic rule engine (R1-R6) plus an advisory Claude `ModelAssessment` with
-structured outputs. Evals are Phase 2 and not built. Do not add any agent framework.
+Phase 2a: deterministic rule engine (R1-R6), an advisory Claude `ModelAssessment` with
+structured outputs, prompt v2 with bounded context, and an eval harness (labeled dataset,
+code graders, live runner) in the top-level `evals/` package, which is not shipped in the
+wheel. Phase 2b (a model grader for rationale groundedness) is not built. Do not add any
+agent framework.
+
+Eval rules:
+- The labels in `docs/eval/seed-scenarios.md` are the owner's. Never edit a label, invariant,
+  expected rule or scenario text; if one looks wrong, stop and report it with evidence.
+- Live eval runs (`python -m evals.run ... --confirm`) need the owner's explicit approval.
+  Never run one on your own initiative, and never in CI.
+- The holdout split is never used to iterate on prompts.
+- The dataset hash in `tests/test_eval_dataset.py` changes only deliberately, never to
+  silence a failure. Model-side modules never import `rules` or `engine`; the context is
+  computed in `pipeline.py`.
 
 Model-call rules (see `docs/architecture.md`):
 - One injected `MessagesClient`; no module-level client, no client per call. Non-streaming.
@@ -38,14 +51,18 @@ uv run pytest -q          # tests (offline, no credentials)
 ATM_LIVE_TESTS=1 uv run --env-file .env pytest -m live -q -s   # one real API call; never in CI
 uv run ruff check .       # lint
 uv run ruff format .      # format
-uv run mypy               # type check (strict, src + tests)
+uv run mypy               # type check (strict: src, tests, scripts, evals)
 uv lock --check           # lockfile in sync with pyproject.toml
 uv build --wheel -o dist && uv run --isolated --no-project --python 3.12 \
   --with dist/*.whl python -I scripts/check_wheel_prompts.py   # prompts ship in the wheel
 gitleaks git --redact --verbose .   # secret scan, full history (gitleaks 8.30.1)
+uv run --env-file .env python -m evals.run --experiment 1 --prompt v2 --split dev --runs 3 \
+  --model claude-haiku-5-5 --effort low   # eval plan only; --confirm calls the API (approval)
+uv run python -m evals.report evals/runs/<dir>   # rebuild a run's report offline
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same commands. Keep the two in sync. Every action
+CI (`.github/workflows/ci.yml`) runs the same commands except the live ones (the live test
+and the eval runner). Keep the two in sync. Every action
 is pinned to a full commit SHA with the release as a trailing comment (`@<sha> # vX.Y.Z`),
 never a tag. Dependabot updates those pins and the uv lockfile, both with a cooldown (7 days
 for patch and minor, 14 for major); the gitleaks version and checksum in CI are bumped by hand.

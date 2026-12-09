@@ -24,7 +24,7 @@ from agent_transaction_monitoring.llm_client import (
 from agent_transaction_monitoring.prompts import Prompt
 from agent_transaction_monitoring.settings import Settings
 
-from support import VALID_OUTPUT, fixed_clock
+from support import VALID_OUTPUT, fixed_clock, no_context
 
 RESPONSE_BODY: dict[str, Any] = {
     "id": "msg_wire",
@@ -69,7 +69,7 @@ def wire(
     """The JSON body that left the process, and the assessment recorded for it."""
     recorder = Recorder()
     assessment = wire_assessor(recorder, settings, classifier_prompt).assess(
-        injection_transaction, [], []
+        injection_transaction, [], [], no_context(injection_transaction)
     )
     assert assessment.validation_status == "valid"
     assert assessment.request_id == "req_wire_0001"
@@ -128,7 +128,7 @@ def test_http_error_becomes_api_error_record(
         body={"type": "error", "error": {"type": "invalid_request_error", "message": "bad"}},
     )
     assessment = wire_assessor(recorder, settings, classifier_prompt).assess(
-        injection_transaction, [], []
+        injection_transaction, [], [], no_context(injection_transaction)
     )
     assert assessment.validation_status == "api_error"
     assert assessment.error_type == "BadRequestError"

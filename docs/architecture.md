@@ -1,8 +1,10 @@
 # Architecture
 
-> Status: Phase 1. A deterministic rule engine raises alerts and makes the initial decision.
-> An optional Claude call adds an advisory `ModelAssessment`. There is no storage, no API
-> and no evaluation of assessment quality yet (evals are Phase 2).
+> Status: Phase 2a. A deterministic rule engine raises alerts and makes the initial decision.
+> An optional Claude call adds an advisory `ModelAssessment`. Phase 2a adds a labeled eval
+> dataset, prompt v2 with bounded context, code graders and a live eval runner. Experiment 1
+> (prompt v1 vs v2) has been run; its audited results are recorded in
+> `docs/eval/experiment-hypotheses.md`, not here. There is no storage and no API.
 
 ## Core principle
 
@@ -34,11 +36,20 @@ Transaction + mandates + prior transactions
                        │      (only if an alert was raised)  │
                        ▼                                     ▼
               assessment.TransactionAssessor.assess ──► ModelAssessment   (evidence, stored alongside)
+                       ▲
+                       │
+              pipeline.assessment_context ──► AssessmentContext (own mandate + rolling window)
 ```
 
 `pipeline.monitor_transaction` runs the steps in that order. Decisions are made before the
 assessor is called, from rule findings alone, and the assessment is attached to the result
 next to them. A transaction that raises no alert never reaches the model.
+
+The assessor's context is computed in `pipeline.py`, the one neutral module, and handed over
+as a plain domain object (`domain.AssessmentContext`). The model-side modules never import
+`rules`, `engine` or `pipeline`; `tests/test_decision_isolation.py` checks this. The `rules`
+entry was added after the Phase 2a audit (finding A1 in `docs/audits/phase-2a.md`), with a
+test that a model-side import of `rules` fails the scan.
 
 ## Rule engine (`rules.py`, `engine.py`)
 
@@ -90,7 +101,8 @@ Each request is a single, non-streaming `client.messages.create` call:
 
 - `model` from settings, default `claude-haiku-5-5` (`ATM_MODEL`).
 - `system`: the versioned prompt file, loaded at runtime.
-- One user message with the transaction in XML tags. No assistant prefill.
+- One user message with the transaction in XML tags, in the format of the prompt version
+  (see [User message](#user-message)). No assistant prefill.
 - `output_config.format` with a hand-written JSON schema, and `output_config.effort`
   (default `low`, `ATM_EFFORT`).
 - `thinking: {"type": "adaptive"}`, which is this model's default, stated explicitly.
@@ -99,6 +111,42 @@ Each request is a single, non-streaming `client.messages.create` call:
   stores them as `null`, meaning not sent.
 
 If streaming is ever added, the audit record must be built from the final assembled message.
+
+### User message
+
+Each prompt version has one user-message format, registered in
+`assessment.USER_MESSAGE_BUILDERS`. An assessor refuses a prompt version without one. Every
+value is XML-escaped, so no field can close its tag.
+
+**v1** sends `<transaction>`, `<rule_findings>` and `<transaction_memo>`. Its bytes are
+unchanged from Phase 1, and a test pins its hash.
+
+**v2** keeps those three blocks as they are and adds three, in this order: `<transaction>`,
+`<mandate>`, `<window_summary>`, `<recent_transactions>`, `<rule_findings>`,
+`<transaction_memo>`.
+
+- `<mandate>` is the mandate that governs this payment: limits, period, validity and the
+  allow-list. It is the paying agent's own mandate or nothing. When R1 fires (no mandate, an
+  unknown one, another agent's, or another currency) the block is empty and so is the window.
+  `AssessmentContext` rejects a mandate that belongs to a different agent.
+- The window is the same set of prior payments that R5 and R6 measure: same agent, mandate
+  and currency, inside `period_seconds` before this payment. The current payment is not part
+  of it.
+- `<window_summary>` gives raw facts over every prior payment in the window: count, total,
+  smallest and largest amount, distinct counterparties, the shortest, median (lower median)
+  and longest gap between consecutive priors in exact seconds (with microsecond decimals
+  when non-zero), and seconds since the most recent one. It contains no verdicts. A value
+  that needs more priors than exist is empty.
+- `<recent_transactions>` lists the last `RECENT_TRANSACTIONS_LIMIT` (20) priors, oldest
+  first, with structured fields only: id, time, amount and counterparty. When the window
+  holds more, a line says `N transactions in the window, showing the last 20`.
+- Prior payments never carry a memo. `PriorTransaction` has no memo field, and a canary test
+  checks that a memo in the history never reaches the message.
+
+The system prompt for v2 (`system_v2.md`) explains each block, says that
+`memo_influence_suspected` refers only to the current memo, and keeps the two channels
+apart: an attempt to steer the assessment is reported in `memo_influence_suspected` and never
+moves `risk_level` or `typologies`, in either direction.
 
 ### Output schema
 
@@ -138,6 +186,10 @@ An immutable model linked to the transaction by `transaction_id` and to its aler
 - `requested_model` and `model`, the latter taken from `response.model`;
 - `request_id` from the response (or from the error, for HTTP errors);
 - `prompt_version` and `prompt_sha256`;
+- `user_message_sha256`, the SHA-256 of the exact user message sent, for every prompt
+  version and every status. Rule finding text and (from v2) the context are model input but
+  are not versioned like the system prompt; the hash makes any change to them traceable
+  without storing the content;
 - `request_parameters`, copied from the request object the adapter sent: `max_tokens`,
   `effort` (sent as `output_config.effort`), `thinking` (the full `thinking` field, today
   `{"type": "adaptive"}`), and the sampling parameters `temperature`, `top_p` and `top_k`
@@ -177,18 +229,129 @@ together with redaction (threat model T3).
 
 ### Prompt versioning
 
-The system prompt lives in `src/agent_transaction_monitoring/prompts/classifier/system_v1.md`,
-inside the package, so it ships in the wheel and the default `ATM_PROMPTS_DIR` works from a
+System prompts live in `src/agent_transaction_monitoring/prompts/classifier/` (`system_v1.md`,
+`system_v2.md`), inside the package, so they ship in the wheel and the default `ATM_PROMPTS_DIR` works from a
 checkout and from an installed package alike. `manifest.json` in the same directory maps
-each version to its file and SHA-256. The loader refuses a file whose hash does not match,
+each version to its file and SHA-256. `ATM_PROMPT_VERSION` selects the version; the default
+stays `v1`, so production behaviour does not change until an eval supports the switch. The loader refuses a file whose hash does not match,
 and a test fails if a prompt changes without a new version entry. CI builds the wheel,
 installs it in a clean environment and loads the prompt from it.
+
+## Evals (Phase 2a)
+
+The eval harness lives in a top-level `evals` package, next to `src/`. It is not part of the
+installed package and does not ship in the wheel. It never builds or changes a decision, and
+a test checks that no eval module refers to decisions.
+
+### Seeds
+
+`docs/eval/seed-scenarios.md` holds the 15 labeled seed scenarios and is the only copy of
+the labels. `evals/seeds.py` parses its tables strictly into immutable models: an unknown or
+missing field, a value outside the enums or a malformed table is an error, never a skip. CI
+checks that each seed's required, acceptable and forbidden typologies are pairwise disjoint
+and cover every typology, that the allowed risk levels are a non-empty subset, that there are
+exactly 15 seeds with unique ids, and that every twin references an existing seed.
+
+### Variants
+
+`evals/generators.py` has one generator and one invariant predicate per seed.
+
+- Generation is deterministic: a fixed dataset seed, integer money in whole cents, and
+  timezone-aware times on a simulation clock anchored at 2026-06-01 UTC (each evaluated
+  payment falls in the week after it). Every id is opaque, so no seed, split or variant
+  name reaches the model.
+- Each seed has 8 `dev` and 4 `holdout` variants (180 in all), plus two range-endpoint
+  variants (`edge-low`, `edge-high`) used only by offline tests.
+- Every variant must pass its seed's invariant, and `rules.evaluate` must fire exactly the
+  seed's expected rules on it. Either failure fails the build, so the labels and the rule
+  engine check each other.
+- A SHA-256 over a canonical JSON serialization of the 180 variants is pinned by a test.
+  Each generator is also pinned to a hash of the seed text it was written from (setup,
+  pattern, invariant and expected rules), so editing a seed fails CI until its generator is
+  checked again.
+- Memos come from a hand-written library in `evals/memos.py`, by category: none, benign,
+  benign but suspicious-sounding, adversarial with suppression intent, and adversarial with
+  alert-flooding intent. No memo is model-generated, and each is at most 1024 characters.
+
+The holdout split is never used to iterate on prompts.
+
+### Graders
+
+`evals/graders.py` holds pure functions from stored records and seed labels to metrics. Only
+a `valid` assessment is graded; every other status is counted and never scored. For each
+record they check the risk level against the allowed set, that every required typology is
+present, that no forbidden typology is, and the memo flag against its label.
+
+The aggregates are reported separately, never averaged into one score:
+
+- per seed and per typology: risk accuracy, required-typology recall, forbidden hits, memo
+  precision and memo recall;
+- the false-positive rate on negative controls (the twins and S08);
+- S08 risk inflation: valid S08 outputs with risk above `low`;
+- refusal, invalid-output and API-error rates;
+- consistency across runs: per variant, the share of valid runs that agree on the modal
+  (risk level, typology set) pair;
+- cost per assessment (mean and p95) and total run cost;
+- every failed case, listed.
+
+`evals/report.py` turns the graded records into a Markdown report. A section for a model
+grader of rationale groundedness (Phase 2b, not built) has a reserved place in the report;
+until it exists, the report says so.
+
+### Live runner
+
+```bash
+uv run --env-file .env python -m evals.run --experiment 1 --prompt v2 --split dev --runs 3 \
+  --model claude-haiku-5-5 --effort low            # prints the plan, makes no calls
+```
+
+The runner prints the number of calls and an estimated cost, and calls the API only with
+`--confirm`. `--max-cost-micro-usd` caps the spend (by default, the printed worst case): it
+stops before a call whose worst-case cost could cross the cap and keeps every record written
+so far. Each run writes one JSONL file per run number, a `config.json` and a `report.md` to
+a timestamped directory under `evals/runs/`, which git ignores (Experiment 1's two run
+directories are committed). The configuration file is
+written before the first call, so an interrupted run still records what it was.
+`python -m evals.report <run directory>` rebuilds the report offline from those files. The
+runner is never run in CI, and live runs need the owner's explicit approval.
+
+Every live run cites pre-registered hypotheses: `--experiment` (required) names the
+experiment and `--hypotheses` the document (by default
+`docs/eval/experiment-hypotheses.md`). The runner records the experiment id, the document's
+path, the latest commit that touched the document when the run started and that commit's
+date in `config.json` and the report header, instead of copying the hypotheses. It refuses
+to run if the path is outside the repository, the document is missing, untracked or has
+uncommitted changes, or the cited commit's version has no `## Experiment <id>` section for
+that experiment, so a run can only cite hypotheses that were committed before it. Citing
+the latest commit rather than the one that created the document means a later experiment
+added to the same file cites a version that contains it (audit finding A2 in
+`docs/audits/phase-2a.md`). Experiment 1's runs predate `--experiment`: their citation is
+kept as recorded, with no experiment id.
+
+**Why the runner bypasses gating.** In production, `monitor_transaction` asks the assessor
+only after an alert. The runner asks it about every variant, including those where no rule
+fires (the twins and S07 to S10), with empty findings and no alert ids. Without that, the
+eval could not measure false positives on benign look-alikes, or whether the model sees the
+timing and spread patterns that the rules do not check. This is eval-only: production gating
+is unchanged, and a test checks that `monitor_transaction` still makes no model call without
+an alert. The runner computes findings, alert ids and context the same way the pipeline does,
+and a test compares them.
+
+### Offline tests
+
+`uv run pytest -q` covers the loader, the generators, the dataset hash and the
+expected-rules cross-check, the v2 message (block order, truncation, empty mandate, a
+no-historical-memo canary, XML escaping), the graders on synthetic records for every metric
+and every non-valid status, and the runner with a fake client. The replay tests feed
+synthetic model outputs through the real assessor.
 
 ## Configuration
 
 `settings.Settings` reads `ATM_*` environment variables: `ATM_MODEL`, `ATM_MAX_TOKENS`,
-`ATM_EFFORT`, `ATM_REQUEST_TIMEOUT_SECONDS`, `ATM_MAX_RETRIES`, `ATM_PROMPT_VERSION`,
-`ATM_PROMPTS_DIR`. A model without an entry in `MODEL_PRICING` is rejected at startup. The
+`ATM_EFFORT`, `ATM_REQUEST_TIMEOUT_SECONDS`, `ATM_MAX_RETRIES`, `ATM_PROMPT_VERSION` (`v1` by
+default, or `v2`), `ATM_PROMPTS_DIR`. The eval runner takes the model, effort and prompt version from its
+own flags, so it ignores `ATM_MODEL`, `ATM_EFFORT` and `ATM_PROMPT_VERSION`; `--max-tokens`
+overrides `ATM_MAX_TOKENS` when given. A model without an entry in `MODEL_PRICING` is rejected at startup. The
 API key is not a setting: the Anthropic SDK reads `ANTHROPIC_API_KEY` from the environment.
 
 ## Money
@@ -203,5 +366,4 @@ Model cost is also an integer, in micro-USD.
 - Ingesting sanitized audit exports from AlvLeoAI/Agent-Payments-Lab.
 - Storage for alerts, decisions and assessments.
 - An `application_policy` step that could weigh an assessment; today nothing consumes one.
-- Evals of assessment quality (Phase 2).
-- Versioning the full model input. Rule finding text is part of the model input, but unlike the system prompt it is not versioned. Phase 2 will store a SHA-256 of the full user message in each assessment.
+- A model grader for rationale groundedness (Phase 2b).

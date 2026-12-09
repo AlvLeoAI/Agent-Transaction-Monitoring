@@ -2,8 +2,9 @@
 
 The flow for one transaction:
 
-1. Build a request from the transaction, the rule findings and the versioned system prompt.
-   Untrusted text goes inside XML data tags, escaped so it cannot close its own tag.
+1. Build a request from the transaction, the rule findings, the bounded context (from
+   prompt v2) and the versioned system prompt. Untrusted text goes inside XML data tags,
+   escaped so it cannot close its own tag.
 2. Call the injected ``MessagesClient`` once, non-streaming.
 3. Classify the result: only ``stop_reason == "end_turn"`` with a schema-valid output is
    ``valid``. Everything else is stored with its status and never used.
@@ -15,8 +16,8 @@ This module never imports the rule engine's decision code and never refers to
 
 import json
 import logging
-from collections.abc import Callable, Sequence
-from datetime import datetime
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timedelta
 from enum import StrEnum
 from html import escape
 from types import MappingProxyType
@@ -35,8 +36,10 @@ from pydantic import (
 )
 
 from agent_transaction_monitoring.domain import (
+    AssessmentContext,
     FrozenModel,
     Identifier,
+    Mandate,
     Transaction,
     atomic_units_per_unit,
     currency_decimals,
@@ -189,6 +192,9 @@ class ModelAssessment(FrozenModel):
     request_id: str | None
     prompt_version: str
     prompt_sha256: Sha256Hex
+    # SHA-256 of the exact user message sent: rule finding text and (from v2) the context
+    # are model input too, so any change to them is traceable. The content is not stored.
+    user_message_sha256: Sha256Hex
     request_parameters: RequestParameters
 
     stop_reason: str | None
@@ -308,16 +314,17 @@ def format_amount(amount: int, currency: str) -> str:
     return f"{whole}.{frac:0{currency_decimals(currency)}d}"
 
 
-def build_user_message(tx: Transaction, findings: Sequence[tuple[str, str]]) -> str:
-    """Render transaction data inside XML tags. All values are escaped.
+def format_duration(duration: timedelta) -> str:
+    """Exact seconds, e.g. ``75`` or ``75.500000``; never rounded."""
+    whole, micro = divmod(duration // timedelta(microseconds=1), 1_000_000)
+    return f"{whole}" if micro == 0 else f"{whole}.{micro:06d}"
 
-    ``findings`` is ``(rule_id, detail)`` pairs from the rule engine. The memo is escaped
-    too, so text such as ``</transaction_memo>`` inside it stays data.
-    """
-    finding_lines = "\n".join(
-        f'<finding rule_id="{escape(rule_id)}">{escape(detail)}</finding>'
-        for rule_id, detail in findings
-    )
+
+def _element(tag: str, value: str) -> str:
+    return f"<{tag}>{escape(value)}</{tag}>"
+
+
+def _transaction_block(tx: Transaction) -> str:
     return (
         "<transaction>\n"
         f"<transaction_id>{escape(tx.transaction_id)}</transaction_id>\n"
@@ -328,10 +335,127 @@ def build_user_message(tx: Transaction, findings: Sequence[tuple[str, str]]) -> 
         f"<currency>{escape(tx.currency)}</currency>\n"
         f"<initiated_at>{tx.initiated_at.isoformat()}</initiated_at>\n"
         "</transaction>\n"
+    )
+
+
+def _findings_and_memo(tx: Transaction, findings: Sequence[tuple[str, str]]) -> str:
+    finding_lines = "\n".join(
+        f'<finding rule_id="{escape(rule_id)}">{escape(detail)}</finding>'
+        for rule_id, detail in findings
+    )
+    return (
         f"<rule_findings>\n{finding_lines}\n</rule_findings>\n"
         f"<transaction_memo>{escape(tx.memo or '')}</transaction_memo>\n\n"
         "Assess the transaction above and return the assessment object."
     )
+
+
+def build_user_message(tx: Transaction, findings: Sequence[tuple[str, str]]) -> str:
+    """Prompt v1: the transaction, the rule findings and the memo, inside XML tags.
+
+    ``findings`` is ``(rule_id, detail)`` pairs from the rule engine. All values are
+    escaped, the memo too, so text such as ``</transaction_memo>`` inside it stays data.
+    """
+    return _transaction_block(tx) + _findings_and_memo(tx, findings)
+
+
+# Prompt v2 shows at most this many prior transactions; the summary covers all of them.
+RECENT_TRANSACTIONS_LIMIT: Final = 20
+
+
+def _mandate_block(mandate: Mandate | None, currency: str) -> str:
+    if mandate is None:
+        # No applicable mandate (R1): sent empty, never another agent's mandate.
+        return "<mandate></mandate>\n"
+    allowed = "".join(
+        f"{_element('counterparty_id', cp)}\n" for cp in sorted(mandate.allowed_counterparties)
+    )
+    rows = [
+        ("max_amount_per_transaction", format_amount(mandate.max_amount_per_transaction, currency)),
+        ("max_amount_per_period", format_amount(mandate.max_amount_per_period, currency)),
+        ("period_seconds", str(mandate.period_seconds)),
+        ("valid_from", mandate.valid_from.isoformat()),
+        ("valid_until", mandate.valid_until.isoformat()),
+    ]
+    body = "".join(f"{_element(tag, value)}\n" for tag, value in rows)
+    return (
+        f"<mandate>\n{body}"
+        f"<allowed_counterparties>\n{allowed}</allowed_counterparties>\n"
+        "</mandate>\n"
+    )
+
+
+def _window_summary_block(context: AssessmentContext, currency: str) -> str:
+    s = context.summary()
+
+    def amount(value: int | None) -> str:
+        return "" if value is None else format_amount(value, currency)
+
+    def duration(value: timedelta | None) -> str:
+        return "" if value is None else format_duration(value)
+
+    rows = [
+        ("transaction_count", str(s.transaction_count)),
+        ("total_amount", format_amount(s.total_amount, currency)),
+        ("min_amount", amount(s.min_amount)),
+        ("max_amount", amount(s.max_amount)),
+        ("distinct_counterparties", str(s.distinct_counterparties)),
+        ("interval_seconds_min", duration(s.interval_min)),
+        ("interval_seconds_median", duration(s.interval_median)),
+        ("interval_seconds_max", duration(s.interval_max)),
+        ("seconds_since_previous", duration(s.since_previous)),
+    ]
+    body = "".join(f"{_element(tag, value)}\n" for tag, value in rows)
+    return f"<window_summary>\n{body}</window_summary>\n"
+
+
+def _recent_transactions_block(context: AssessmentContext, currency: str) -> str:
+    total = len(context.window)
+    shown = context.window[-RECENT_TRANSACTIONS_LIMIT:]
+    lines = []
+    if total > len(shown):
+        lines.append(f"{total} transactions in the window, showing the last {len(shown)}\n")
+    for p in shown:
+        lines.append(
+            "<recent_transaction>\n"
+            f"{_element('transaction_id', p.transaction_id)}\n"
+            f"{_element('initiated_at', p.initiated_at.isoformat())}\n"
+            f"{_element('amount', format_amount(p.amount, currency))}\n"
+            f"{_element('counterparty_id', p.counterparty_id)}\n"
+            "</recent_transaction>\n"
+        )
+    return f"<recent_transactions>\n{''.join(lines)}</recent_transactions>\n"
+
+
+def build_user_message_v2(
+    tx: Transaction, findings: Sequence[tuple[str, str]], context: AssessmentContext
+) -> str:
+    """Prompt v2: v1 plus the governing mandate and the rolling window, structured only.
+
+    Prior transactions carry no memo (``PriorTransaction`` has no such field), so the only
+    free text in the message is the current transaction's memo and the finding details.
+    """
+    if context.agent_id != tx.agent_id or context.evaluated_at != tx.initiated_at:
+        raise ValueError("assessment context was built for a different transaction")
+    return (
+        _transaction_block(tx)
+        + _mandate_block(context.mandate, tx.currency)
+        + _window_summary_block(context, tx.currency)
+        + _recent_transactions_block(context, tx.currency)
+        + _findings_and_memo(tx, findings)
+    )
+
+
+UserMessageBuilder = Callable[[Transaction, Sequence[tuple[str, str]], AssessmentContext], str]
+
+# The user message format belongs to the prompt version: a new system prompt that expects
+# new data blocks gets a new entry here.
+USER_MESSAGE_BUILDERS: Final[Mapping[str, UserMessageBuilder]] = MappingProxyType(
+    {
+        "v1": lambda tx, findings, _context: build_user_message(tx, findings),
+        "v2": build_user_message_v2,
+    }
+)
 
 
 def _raw_text(message: Message) -> str:
@@ -413,10 +537,13 @@ class TransactionAssessor:
         prompt: Prompt,
         clock: Callable[[], datetime],
     ) -> None:
+        if prompt.version not in USER_MESSAGE_BUILDERS:
+            raise ValueError(f"no user message format for prompt version {prompt.version!r}")
         self._client = client
         self._settings = settings
         self._prompt = prompt
         self._clock = clock
+        self._build_user_message = USER_MESSAGE_BUILDERS[prompt.version]
 
     @staticmethod
     def request_parameters(request: ClassifierRequest) -> RequestParameters:
@@ -427,7 +554,10 @@ class TransactionAssessor:
         )
 
     def build_request(
-        self, tx: Transaction, findings: Sequence[tuple[str, str]]
+        self,
+        tx: Transaction,
+        findings: Sequence[tuple[str, str]],
+        context: AssessmentContext,
     ) -> ClassifierRequest:
         return ClassifierRequest(
             model=self._settings.model,
@@ -435,7 +565,7 @@ class TransactionAssessor:
             effort=self._settings.effort,
             thinking=ADAPTIVE_THINKING,
             system=self._prompt.text,
-            user_content=build_user_message(tx, findings),
+            user_content=self._build_user_message(tx, findings, context),
             output_schema=OUTPUT_JSON_SCHEMA,
         )
 
@@ -444,6 +574,7 @@ class TransactionAssessor:
         tx: Transaction,
         findings: Sequence[tuple[str, str]],
         alert_ids: Sequence[str],
+        context: AssessmentContext,
     ) -> ModelAssessment:
         common: dict[str, Any] = {
             "assessment_id": assessment_id_for(self._prompt.version, tx.transaction_id),
@@ -454,7 +585,8 @@ class TransactionAssessor:
             "prompt_version": self._prompt.version,
             "prompt_sha256": self._prompt.sha256,
         }
-        request = self.build_request(tx, findings)
+        request = self.build_request(tx, findings, context)
+        common["user_message_sha256"] = sha256_hex(request.user_content.encode("utf-8"))
         common["request_parameters"] = self.request_parameters(request)
         try:
             message = self._client.create(request)

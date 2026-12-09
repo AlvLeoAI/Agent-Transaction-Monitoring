@@ -1,11 +1,12 @@
 """Docs stay in step with the code and CI (audit findings A7 and A10)."""
 
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
-from agent_transaction_monitoring.assessment import LOG_FIELDS
+from agent_transaction_monitoring.assessment import LOG_FIELDS, format_duration
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_DIR = ROOT / "src" / "agent_transaction_monitoring"
@@ -60,3 +61,24 @@ def test_architecture_logging_section_lists_exactly_the_log_fields() -> None:
     field_list = next(p for p in paragraphs if p.startswith("`assessment_id`"))
     assert re.findall(r"`(\w+)`", field_list) == list(LOG_FIELDS)
     assert "`transaction_id` is the only transaction field allowed in logs" in section
+
+
+# Every doc we write, docs/eval included. docs/audits/ holds reports saved verbatim, so it
+# is left out; lessons.md quotes a bare reference as the mistake it records.
+WRITTEN_DOCS = [*DOCS, *sorted((ROOT / "docs" / "eval").glob("*.md"))]
+BARE_REFERENCE = re.compile(r"(?<![\w/-])#\d+\b")
+
+
+@pytest.mark.parametrize("doc", WRITTEN_DOCS, ids=lambda p: p.name)
+def test_pr_and_issue_references_name_their_repository(doc: Path) -> None:
+    # lessons.md, 2026-11-25; audit Phase 2a, A5: a bare "#14" can link to another repo.
+    assert BARE_REFERENCE.findall(doc.read_text(encoding="utf-8")) == []
+
+
+def test_architecture_describes_window_gaps_as_they_are_rendered() -> None:
+    # Audit Phase 2a, A5: gaps are exact seconds, with microseconds when non-zero.
+    assert format_duration(timedelta(seconds=75)) == "75"
+    assert format_duration(timedelta(seconds=75, microseconds=500_000)) == "75.500000"
+    text = " ".join((ROOT / "docs" / "architecture.md").read_text(encoding="utf-8").split())
+    assert "in whole seconds" not in text
+    assert "in exact seconds (with microsecond decimals when non-zero)" in text

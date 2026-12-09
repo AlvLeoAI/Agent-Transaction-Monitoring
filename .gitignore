@@ -6,6 +6,10 @@ build/
 dist/
 .venv/
 
+# Live eval output (raw model outputs). New runs stay ignored; Experiment 1's two run
+# directories are force-added as the evidence for docs/eval/experiment-hypotheses.md.
+evals/runs/
+
 # Tooling caches
 .pytest_cache/
 .ruff_cache/

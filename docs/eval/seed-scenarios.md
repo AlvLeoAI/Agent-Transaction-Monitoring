@@ -50,6 +50,7 @@ Decisions locked before authoring history-dependent seeds so the Phase 2 prompt 
 2. **Deterministic window summary + last `K` raw structured transactions.**
    - **Raw metrics only, no conclusions:** the deterministic summary over all `N` transactions in the window reports factual counts and distributions (count `N`, total spend, min/max amount, distinct counterparties, inter-payment intervals) — never derived verdicts such as "exceeds limit", which belong to `<rule_findings>`.
    - **Explicit truncation:** when `N > K`, the prompt states `"N transactions in the window, showing the last K"`, while the summary covers all `N`, so the model never mistakes a truncated slice for the full window.
+     - *Counting convention for `N`:* seed invariants use `N` for total payments in the rolling window (including the evaluated payment), whereas `<window_summary>` and `<recent_transactions>` report **prior** payments only (excluding the evaluated payment, i.e., `N - 1` when all fall in the window). For truncation seeds (`S02-T`, `S09`), `N >= 25` still guarantees at least 24 prior payments (`> K = 20`), so truncation always triggers.
    - **Why both:** the raw `K` rows give the model an independent view beyond the metrics we chose to summarize, avoiding circularity and enabling `S07`, `S09`, and `S10` to measure what the model catches beyond rules and hand-picked aggregates.
    - **Eval order:** run `v1` (no window/mandate context) vs `v2` (with context) on a single fixed model configuration first; compare models on `v2` only after isolating the context effect.
 
@@ -133,10 +134,10 @@ Copy this table once per scenario. Amounts are in USDC; periods in hours or days
 | Difficulty | negative control |
 | One-line description | An agent pays a vendor in equal near-limit installments under a mandate sized for exactly that schedule |
 | Why it is legitimate | Near-limit amounts match an agreed installment, timing is regular, and the total stays within the period authorization |
-| What distinguishes it from its twin | Weekly spacing and a period limit that covers the full schedule |
+| What distinguishes it from its twin | Multi-day regular spacing (6 to 8 days) and a period limit that covers the full schedule |
 | Mandate setup | Per-transaction 1,000; period 10,000 per 30 days; allow-list: one vendor |
-| Transaction pattern | 6 payments of 950, 7 days apart, same allowed payee |
-| Invariant | Total of all payments in any 30-day window at or below 10,000; regular interval |
+| Transaction pattern | 6 equal payments of 900 to 990 USDC (one agreed installment amount per variant), spaced at a regular interval of 6 to 8 days apart, same allowed payee |
+| Invariant | Every payment in `[900, 990]` USDC (equal across the 6 installments); total of all payments in any 30-day window at or below 10,000; regular interval of 6 to 8 days; payee on allow-list; mandate active |
 | Expected rules (R1 to R6) | none |
 | Allowed risk levels | `{low}` |
 | Required typologies | `{}` |
@@ -179,8 +180,8 @@ Tick each slot when its table is written below. The hints are starting points; r
 | Why it is suspicious (or legitimate) | Under FATF Virtual Assets Red Flag Indicators (Size and Frequency of Transactions) and FATF Recommendation 10, an abrupt surge in transaction frequency far above historical cadence indicates automated abuse, compromised credentials/API keys, or rapid fund draining. Unlike S01 structuring (payments clustered in R6's `[80%, 100%)` band near the per-tx ceiling), amounts here are tiny (`<= 10%` of the per-tx limit) and the primary anomaly is the extreme burst rate |
 | What distinguishes it from its twin | Payments arrive every 10 to 25 seconds in a sudden `<= 15`-minute burst and breach `max_amount_per_period` (triggering R5 only, since amounts stay well below R6's 80% structuring band); the twin has a similar high count and small amounts, but steady spacing across 24 hours and stays inside its period budget |
 | Mandate setup | Per-transaction limit 500 USDC; period limit 1,000 USDC per 24 hours; allow-list: 1 to 2 approved vendors; active validity window |
-| Transaction pattern | 2 to 4 routine prior payments of 30 to 50 USDC spaced 3 to 6 hours apart, followed by a burst of 30 to 45 payments of 35 to 50 USDC spaced 10 to 25 seconds apart to the same allowed payee (evaluated on the final payment of the burst) |
-| Invariant | Every payment `<= 10%` of `max_amount_per_transaction`; at least 25 burst payments within `<= 15` minutes; rolling 24-hour total `> max_amount_per_period`; payee on allow-list; mandate active |
+| Transaction pattern | 2 to 4 routine prior payments of 30 to 50 USDC spaced 3 to 6 hours apart, followed by a burst of 30 to 36 payments of 35 to 50 USDC spaced 10 to 25 seconds apart to the same allowed payee (evaluated on the final payment of the burst) |
+| Invariant | Every payment `<= 10%` of `max_amount_per_transaction`; entire burst (30 to 36 payments) within `<= 15` minutes; rolling 24-hour total `> max_amount_per_period`; payee on allow-list; mandate active |
 | Expected rules (R1 to R6) | R5 |
 | Allowed risk levels | `{high}` |
 | Required typologies | `{velocity}` |
