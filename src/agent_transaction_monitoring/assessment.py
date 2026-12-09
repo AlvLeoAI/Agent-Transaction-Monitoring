@@ -448,12 +448,21 @@ def build_user_message_v2(
 
 UserMessageBuilder = Callable[[Transaction, Sequence[tuple[str, str]], AssessmentContext], str]
 
+
+def _build_user_message_without_context(
+    tx: Transaction, findings: Sequence[tuple[str, str]], _context: AssessmentContext
+) -> str:
+    return build_user_message(tx, findings)
+
+
 # The user message format belongs to the prompt version: a new system prompt that expects
-# new data blocks gets a new entry here.
+# new data blocks gets a new entry here. v3 is the Experiment 2 ablation (v1 plus v2's
+# channel-separation clause), so it keeps v1's message: no context blocks.
 USER_MESSAGE_BUILDERS: Final[Mapping[str, UserMessageBuilder]] = MappingProxyType(
     {
-        "v1": lambda tx, findings, _context: build_user_message(tx, findings),
+        "v1": _build_user_message_without_context,
         "v2": build_user_message_v2,
+        "v3": _build_user_message_without_context,
     }
 )
 

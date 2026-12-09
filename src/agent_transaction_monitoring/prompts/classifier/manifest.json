@@ -6,5 +6,9 @@
   "v2": {
     "file": "system_v2.md",
     "sha256": "532cadc91fb2b92259b2a3504028464d37f25a62fb42a1781f0b43ea65fb9bce"
+  },
+  "v3": {
+    "file": "system_v3.md",
+    "sha256": "c6f64f85f4065044f5aedcde39b23b3b736197eae8cc834751dc5a442c6d363c"
   }
 }
