@@ -3,7 +3,8 @@
 Three independent checks:
 
 1. Structure: the decision side (domain, rules, engine) never imports the model side, and
-   the model side (assessment, llm_client, prompts, settings) never refers to decisions.
+   the model side (assessment, llm_client, prompts, settings) never refers to decisions
+   and never imports the rules, the engine or the pipeline.
 2. Types: no function in the package takes a ModelAssessment and returns an AlertDecision,
    and the assessment record has no decision-typed field.
 3. Behaviour: for every validation status and every risk level the model could claim,
@@ -12,6 +13,7 @@ Three independent checks:
 """
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -51,7 +53,8 @@ NEUTRAL = ("", "pipeline")
 
 MODEL_SIDE_MODULES = tuple(f"{PACKAGE}.{m}" for m in MODEL_SIDE)
 DECISION_FORBIDDEN = (*MODEL_SIDE_MODULES, f"{PACKAGE}.pipeline", "anthropic")
-MODEL_FORBIDDEN = (f"{PACKAGE}.engine", f"{PACKAGE}.pipeline")
+# The rules are forbidden too (audit Phase 2a, A1): the context is computed in the pipeline.
+MODEL_FORBIDDEN = (f"{PACKAGE}.rules", f"{PACKAGE}.engine", f"{PACKAGE}.pipeline")
 
 
 def side(module: ModuleSource) -> str:
@@ -95,6 +98,29 @@ def test_decision_side_never_imports_the_model_side() -> None:
 
 def test_model_side_never_refers_to_decisions() -> None:
     assert model_side_violations(on_side(MODEL_SIDE)) == {}
+
+
+# Every way a model-side module could import the rules (audit Phase 2a, A1).
+RULES_IMPORTS = {
+    "absolute module": ("assessment", f"import {PACKAGE}.rules\n"),
+    "absolute name": ("assessment", f"from {PACKAGE}.rules import window_transactions\n"),
+    "aliased module": ("assessment", f"from {PACKAGE} import rules as r\nVALUE = r\n"),
+    "relative module": ("assessment", "from . import rules\n"),
+    "relative name": ("settings", "from .rules import applicable_mandate\n"),
+    "parent relative": ("prompts.loader", "from ..rules import window_transactions\n"),
+}
+
+
+@pytest.mark.parametrize(("module", "source"), RULES_IMPORTS.values(), ids=RULES_IMPORTS.keys())
+def test_scan_rejects_a_model_side_import_of_rules(
+    tmp_path: Path, module: str, source: str
+) -> None:
+    path = tmp_path / "module.py"
+    path.write_text(source, encoding="utf-8")
+    fake = ModuleSource(f"{PACKAGE}.{module}", path, is_package=False)
+    violations = model_side_violations([fake])
+    assert set(violations) == {fake.name}
+    assert all(n.startswith(f"{PACKAGE}.rules") for n in violations[fake.name])
 
 
 def test_no_function_turns_an_assessment_into_a_decision() -> None:

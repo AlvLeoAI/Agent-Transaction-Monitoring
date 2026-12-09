@@ -47,7 +47,9 @@ next to them. A transaction that raises no alert never reaches the model.
 
 The assessor's context is computed in `pipeline.py`, the one neutral module, and handed over
 as a plain domain object (`domain.AssessmentContext`). The model-side modules never import
-`rules` or `engine`; the isolation tests check this and did not change in Phase 2a.
+`rules`, `engine` or `pipeline`; `tests/test_decision_isolation.py` checks this. The `rules`
+entry was added after the Phase 2a audit (finding A1 in `docs/audits/phase-2a.md`), with a
+test that a model-side import of `rules` fails the scan.
 
 ## Rule engine (`rules.py`, `engine.py`)
 
