@@ -1,6 +1,6 @@
-# Both entries use the same cooldown: brand-new releases stay out of PRs for a while, so a
-# compromised or broken release has time to be noticed and yanked. default-days covers
-# patch releases.
+# Both entries have a cooldown: brand-new releases stay out of PRs for a while, so a
+# compromised or broken release has time to be noticed and yanked. Cooldowns apply to version
+# updates only; security updates are not delayed.
 version: 2
 updates:
   # Workflow actions, pinned to commit SHAs in .github/workflows/.
@@ -8,10 +8,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # GitHub Actions supports only default-days, not semver-*-days. With the semver keys set,
+    # every job received `cooldown: null` and used Dependabot's 3-day default. One 14-day
+    # period covers patch, minor and major action updates.
     cooldown:
-      default-days: 7
-      semver-minor-days: 7
-      semver-major-days: 14
+      default-days: 14
     commit-message:
       prefix: "ci"
 
@@ -20,15 +21,22 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # default-days covers patch releases (no semver-patch-days).
     cooldown:
       default-days: 7
       semver-minor-days: 7
       semver-major-days: 14
+    # Lockfile updates only. A change that needs pyproject.toml edited (the [build-system]
+    # range, a new major of a direct dependency) is made by hand.
+    versioning-strategy: lockfile-only
     ignore:
       # The build backend stays on the series of the uv version CI pins (setup-uv
       # `version` in .github/workflows/ci.yml, now 0.11.7). Lift this rule in the same change
       # that raises that pin, and widen [build-system].requires to match. Both spellings are
       # listed because the backend is named uv_build in pyproject.toml and uv-build on PyPI.
+      # This ignore list arrived empty (`ignore-conditions: []`) in every Dependabot job, for
+      # reasons GitHub does not explain, so it never stopped a uv-build range PR. The
+      # lockfile-only strategy above sidesteps that: uv-build is not in uv.lock.
       - dependency-name: "uv-build"
         versions: [">=0.12"]
       - dependency-name: "uv_build"
