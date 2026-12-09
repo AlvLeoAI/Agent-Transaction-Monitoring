@@ -27,7 +27,7 @@
 
 ### Results
 
-> **Preliminary: graders not yet audited.** Every value below comes from the code graders in `evals/graders.py`. Their metric definitions (D48 in pull request #14) are under audit, so every outcome here is preliminary until that audit passes.
+> **Preliminary: graders not yet audited.** Every value below comes from the code graders in `evals/graders.py`. Their metric definitions (D48 in [AlvLeoAI/Agent-Transaction-Monitoring#14](https://github.com/AlvLeoAI/Agent-Transaction-Monitoring/pull/14)) are under audit, so every outcome here is preliminary until that audit passes.
 
 #### Runs (preliminary)
 

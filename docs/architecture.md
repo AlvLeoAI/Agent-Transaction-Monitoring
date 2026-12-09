@@ -134,8 +134,9 @@ unchanged from Phase 1, and a test pins its hash.
   of it.
 - `<window_summary>` gives raw facts over every prior payment in the window: count, total,
   smallest and largest amount, distinct counterparties, the shortest, median (lower median)
-  and longest gap between consecutive priors in whole seconds, and seconds since the most
-  recent one. It contains no verdicts. A value that needs more priors than exist is empty.
+  and longest gap between consecutive priors in exact seconds (with microsecond decimals
+  when non-zero), and seconds since the most recent one. It contains no verdicts. A value
+  that needs more priors than exist is empty.
 - `<recent_transactions>` lists the last `RECENT_TRANSACTIONS_LIMIT` (20) priors, oldest
   first, with structured fields only: id, time, amount and counterparty. When the window
   holds more, a line says `N transactions in the window, showing the last 20`.
