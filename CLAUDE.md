@@ -64,8 +64,9 @@ uv run python -m evals.report evals/runs/<dir>   # rebuild a run's report offlin
 CI (`.github/workflows/ci.yml`) runs the same commands except the live ones (the live test
 and the eval runner). Keep the two in sync. Every action
 is pinned to a full commit SHA with the release as a trailing comment (`@<sha> # vX.Y.Z`),
-never a tag. Dependabot updates those pins and the uv lockfile, both with a cooldown (7 days
-for patch and minor, 14 for major); the gitleaks version and checksum in CI are bumped by hand.
+never a tag. Dependabot updates those pins with a cooldown of 14 days for every update, and the
+uv lockfile with a cooldown of 7 days for patch and minor and 14 for major; the gitleaks version
+and checksum in CI are bumped by hand.
 
 ## Dependency PRs (standing policy)
 

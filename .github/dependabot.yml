@@ -34,9 +34,10 @@ updates:
       # `version` in .github/workflows/ci.yml, now 0.11.7). Lift this rule in the same change
       # that raises that pin, and widen [build-system].requires to match. Both spellings are
       # listed because the backend is named uv_build in pyproject.toml and uv-build on PyPI.
-      # This ignore list arrived empty (`ignore-conditions: []`) in every Dependabot job, for
-      # reasons GitHub does not explain, so it never stopped a uv-build range PR. The
-      # lockfile-only strategy above sidesteps that: uv-build is not in uv.lock.
+      # This ignore list arrived empty (`ignore-conditions: []`) in every Dependabot job until
+      # 2026-12-09, so it never stopped a uv-build range PR. Since the config fix that day it
+      # arrives in the jobs; the cause is unknown. The lockfile-only strategy above keeps
+      # uv-build out of PRs either way: uv-build is not in uv.lock.
       - dependency-name: "uv-build"
         versions: [">=0.12"]
       - dependency-name: "uv_build"
