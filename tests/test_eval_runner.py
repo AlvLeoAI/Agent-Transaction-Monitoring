@@ -163,6 +163,28 @@ def test_experiment_1_keeps_its_recorded_citation(name: str) -> None:
     assert "| experiment |" not in report
 
 
+EXPERIMENT_2_RUN = "20261210T135815Z-v3-dev"
+
+
+def test_experiment_2_keeps_its_recorded_citation_and_report() -> None:
+    # Cites the pre-run amendment commit, used v3 as it ships, and rebuilds the same report.
+    directory = runner.DEFAULT_OUTPUT_DIR / EXPERIMENT_2_RUN
+    summary = RunSummary.model_validate_json((directory / CONFIG_FILENAME).read_bytes())
+    experiment_1 = RunSummary.model_validate_json(
+        (runner.DEFAULT_OUTPUT_DIR / EXPERIMENT_1_RUNS[0] / CONFIG_FILENAME).read_bytes()
+    )
+    assert summary.config.hypotheses.experiment == "2"
+    assert summary.config.hypotheses.commit == "3928469f02421c674754e775202e4f3617181d26"
+    assert summary.config.prompt_version == "v3"
+    assert (
+        summary.config.prompt_sha256 == load_classifier_prompt(Settings().prompts_dir, "v3").sha256
+    )
+    assert summary.config.dataset_sha256 == experiment_1.config.dataset_sha256
+    report = (directory / REPORT_FILENAME).read_text(encoding="utf-8")
+    assert report_for_directory(directory) == report
+    assert "| experiment | 2 |" in report
+
+
 def test_the_holdout_split_has_60_variants(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
