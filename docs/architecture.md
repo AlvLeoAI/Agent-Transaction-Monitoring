@@ -236,9 +236,10 @@ each version to its file and SHA-256. `ATM_PROMPT_VERSION` selects the version; 
 stays `v1`, so production behaviour does not change until an eval supports the switch. The loader refuses a file whose hash does not match,
 and a test fails if a prompt changes without a new version entry. CI builds the wheel,
 installs it in a clean environment and loads the prompt from it.
-`system_v3.md` exists for Experiment 2's ablation. It is `system_v1.md` with two edits taken
-from `system_v2.md`: the channel-separation clause is added and the memo-steering example
-sentence is removed. It sends the v1 user message (no context blocks).
+`system_v3.md` exists for Experiment 2's ablation. It is `system_v1.md` with two paragraphs
+taken byte for byte from `system_v2.md`: the channel-separation clause is added, and the
+paragraph on treating tag contents as evidence is replaced by `system_v2.md`'s, which drops
+the memo-steering example. It sends the v1 user message (no context blocks).
 
 ## Evals (Phase 2a)
 
