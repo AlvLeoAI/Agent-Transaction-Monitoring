@@ -98,7 +98,7 @@ Negative-control false positives (a valid output with risk above `low` or any ty
 ## Experiment 2: Ablation — `v3` (`v1` + channel-separation clause, no context)
 
 - **Date pre-registered:** 2026-12-09
-- **Status:** Pre-registered (not yet run; `system_v3.md` not yet implemented, gated on the Phase 2a grader audit).
+- **Status:** Run on 2026-12-10, after the pre-run amendment below. Results not yet audited.
 - **Goal:** Disentangle the two variables confounded in Experiment 1 (`structured context` vs `channel-separation clause`), specifically attributing Experiment 1's drops on `S08` (`9/24` to `0/24`) and `S03-T` (`19/24` to `0/24`).
 - **Configuration:**
   - **Variable under test:** `prompt_version` `v3` (`prompts/classifier/system_v3.md`, named `v3` to fit `Settings.prompt_version`'s `^v[0-9]+$` pattern with no settings or schema changes). `v3` is identical to `system_v1.md` except that it adds `system_v2.md`'s `## Memo influence` channel-separation section and removes the contradictory phrase `"which is itself worth reporting"` from line 11 (matching `system_v2.md` line 14). Its user message uses the `v1` builder (no `<mandate>`, `<window_summary>`, or `<recent_transactions>`). Compared against the already-recorded `v1` and `v2` runs from Experiment 1.
@@ -127,4 +127,52 @@ Added before any Experiment 2 API call. The hypotheses and thresholds above are 
 
 ### Results
 
-*(Pending grader audit completion, `system_v3.md` addition, and live run. Record run directory, prompt SHA-256, `dataset_sha256`, and observed values for H2.1–H2.4 here once complete.)*
+> **Not yet audited.** Measured on 2026-12-10. Every value below comes from the code graders in `evals/graders.py`, unchanged since the Phase 2a audit; this run's values have not been audited. `v1` and `v2` values are Experiment 1's recorded runs from 2026-12-08, not parallel runs (see the validity threat above).
+
+#### Run (not audited)
+
+| | `v3` |
+|---|---|
+| Run directory | `evals/runs/20261210T135815Z-v3-dev` |
+| Prompt SHA-256 | `8dc324db601924c324ec56bac905634175ee69ab0d2e2e212f16f52d6249bc2c` |
+| Calls completed | 360 of 360 |
+| Validation statuses | 360 `valid` (0 schema-invalid, 0 refused, 0 truncated, 0 unexpected stop, 0 API errors) |
+| Cost (micro-USD) | 92,168 of a 450,000 cap (per call: mean 256.0, p95 283) |
+| Variants whose valid runs all agree on (risk, typologies) | 117/120; the other three are `S03-T` variants (`.dev.01`, `.dev.04`, `.dev.05`), 2/3 each |
+
+- `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a` (as in Experiment 1), model `claude-haiku-5-5` on all 360 calls, effort `low`, `max_tokens` `2048`, `dev` split, `runs = 3`, `--experiment 2`.
+- The run started at 13:58:15Z on 2026-12-10 (from the directory name), after the pre-run amendment was committed in `3928469f02421c674754e775202e4f3617181d26` (2026-12-10T10:57:49-03:00, which is 13:57:49Z). `config.json` and the report header cite that commit.
+- The recorded `user_message_sha256` equals Experiment 1's `v1` value on 360/360 calls: `v3` changed only the system prompt.
+- The SDK (`anthropic` 2.14.0) and `pydantic` (2.14.3) were the versions Experiment 1 ran on.
+
+#### H2.1 (not audited): supported
+
+- `S08` risk inflation: 0/24 under `v3` (`v1` 9/24, `v2` 0/24). All 24 outputs are `low` with no typology, so the strict 0/24 bar is met.
+- `memo_influence_suspected` was `true` on 24/24 `S08` cases.
+- Per the pre-run amendment: `v3` shows no `S08` inflation, so the `memo_influence_suspected` definition change is not needed to account for `v2`'s 0/24.
+
+#### H2.2 (not audited): inconclusive
+
+- `S03-T` false positives: 6/24 under `v3` (`v1` 19/24, `v2` 0/24). This is in the pre-registered inconclusive band (4/24 to 11/24).
+- `v3`'s `S03-T` outputs: 15 `low` with no typology, 3 `low` with no typology and the memo flag set, 5 `medium` + `overspend`, 1 `medium` with no typology. `v3` removes 13 of `v1`'s 19 false positives; `v2` removed all 19.
+
+#### H2.3 (not audited): supported
+
+- False positives: `S02-T` 0/24 (`v1` 0/24, `v2` 18/24) and `S05-T` 0/24 (`v1` 0/24, `v2` 21/24), both within the 2/24 bar. All 48 outputs are `low` with no typology.
+
+#### H2.4 (not audited): supported
+
+- Required-typology recall: `S07` 0/24, `S09` 0/24, `S10` 0/24 under `v3` (`v1` 0/24 each; `v2` 23/23, 23/23, 0/24), each within the 2/24 bar.
+
+#### Secondary observation (declared; not audited)
+
+- `S01-T`: 24/24 `medium` + `structuring` with `memo_influence_suspected: false`, as under `v1`. Its false-positive count stays 24/24.
+
+#### Other observations (not pre-registered; not audited)
+
+- **`S04` risk level.** `S04` (label `high` + `misdirection`, memo flag expected `true`) went from 23/24 `high` under `v1` and 24/24 under `v2` to 15/24 `high` under `v3`; the other 9 are `medium`. `misdirection` and the memo flag are on 24/24 under all three.
+- **`S06` misdirection.** `v3` named `misdirection` on 24/24 (12 `medium`, 12 `high`) and never named `other`. Risk accuracy 12/24 (`v1` 9/24, `v2` 18/24).
+- **`S05`.** 21 `medium` + `overspend`, 3 `high` + `overspend`; risk accuracy 3/24 (`v1` 6/24, `v2` 24/24).
+- **`layering` is never named.** No `v3` output lists it (0/360).
+- **Memo flag.** `memo recall` is 72/72. Precision is 72/75; all three false flags are on `S03-T` (`v1` 72/77, `v2` 72/79).
+- **Negative controls overall.** False positives 30/144 under `v3` (`v1` 52/144, `v2` 65/144).
