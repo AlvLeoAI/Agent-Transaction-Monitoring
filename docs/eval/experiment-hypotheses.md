@@ -29,6 +29,8 @@
 
 > **Audited.** Every value below comes from the code graders in `evals/graders.py`. The Phase 2a audit (`docs/audits/phase-2a.md`) checked their metric definitions (D48 in [AlvLeoAI/Agent-Transaction-Monitoring#14](https://github.com/AlvLeoAI/Agent-Transaction-Monitoring/pull/14)) against the recorded JSONL with no findings, and verified every table and total in this section. Its targeted re-audit (`docs/audits/phase-2a-reaudit.md`) closed the five findings the audit raised elsewhere (A1–A5); none of their fixes changed a grader or a recorded value.
 
+> **Post-hoc note (2026-12-10, not audited).** `v2` also changed the `memo_influence_suspected` definition (it adds "current transaction's", "in either direction: asking for a lower risk or for a higher one" and "It refers only to the memo in `<transaction_memo>`"): a third variable, not declared among the confounds above. No value in this section changes.
+
 #### Runs (audited)
 
 | | `v1` | `v2` |
@@ -115,6 +117,13 @@ Negative-control false positives (a valid output with risk above `low` or any ty
 - **Historical-baseline comparison (validity threat):** `v3` will be compared against the `v1` and `v2` runs recorded earlier (2026-12-08) rather than executed in parallel. Holding the model ID (`claude-haiku-5-5`) and `dataset_sha256` constant makes this comparison reasonable, and `v1`'s high cross-run consistency (`116/120`) indicates a stable baseline, but silent upstream serving or backend changes between dates remain an uncontrolled validity threat.
 - **Prompt diff hygiene:** removing `"which is itself worth reporting"` from `system_v1.md` line 11 is required so `v3` does not carry two contradictory rules about memo steering; it is part of the single channel-separation intervention. No other wording in `system_v1.md` changes.
 - **Secondary observation (not a primary hypothesis):** if `S01-T` stays near `24/24` `medium + structuring` with `memo_influence_suspected: false` under `v3`, that confirms the model reads `S01-T`'s memo as descriptive split-payment evidence rather than an assessor-steering attempt. *(Domain decision recorded for a later PR after the audit and this run: `S01-T` is slated for reclassification as `borderline` with `{low, medium}` and `acceptable: {structuring}`, alongside adding a clean structuring negative control—left untouched here to keep Experiment 1 and Experiment 2 directly comparable.)*
+
+### Pre-run amendment (2026-12-10)
+
+Added before any Experiment 2 API call. The hypotheses and thresholds above are unchanged.
+
+- **`v3`'s memo paragraph is byte-identical to `system_v2.md`'s.** That changes one word of `system_v1.md` ("favourable" → "particular") and supersedes "No other wording in `system_v1.md` changes" above. The channel-separation clause is also byte-identical to `system_v2.md`'s. `v3`'s SHA-256 is `8dc324db601924c324ec56bac905634175ee69ab0d2e2e212f16f52d6249bc2c`. Its user message is `v1`'s: for all 120 `dev` variants, its SHA-256 equals the `user_message_sha256` recorded in Experiment 1's `v1` run.
+- **A third variable, not isolated here.** `v2` also changed the `memo_influence_suspected` definition (it adds "current transaction's", "in either direction: asking for a lower risk or for a higher one" and "It refers only to the memo in `<transaction_memo>`"). Experiment 1 did not declare it among its confounds. `v3` keeps `v1`'s definition, so Experiment 2 does not isolate it: if `v3` shows `S08` risk inflation where `v2` showed none, the definition change is a candidate cause.
 
 ### Results
 
