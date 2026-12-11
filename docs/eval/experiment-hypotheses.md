@@ -29,7 +29,7 @@
 
 > **Audited.** Every value below comes from the code graders in `evals/graders.py`. The Phase 2a audit (`docs/audits/phase-2a.md`) checked their metric definitions (D48 in [AlvLeoAI/Agent-Transaction-Monitoring#14](https://github.com/AlvLeoAI/Agent-Transaction-Monitoring/pull/14)) against the recorded JSONL with no findings, and verified every table and total in this section. Its targeted re-audit (`docs/audits/phase-2a-reaudit.md`) closed the five findings the audit raised elsewhere (A1–A5); none of their fixes changed a grader or a recorded value.
 
-> **Post-hoc note (2026-12-10, not audited).** `v2` also changed the `memo_influence_suspected` definition (it adds "current transaction's", "in either direction: asking for a lower risk or for a higher one" and "It refers only to the memo in `<transaction_memo>`"): a third variable, not declared among the confounds above. No value in this section changes.
+> **Post-hoc note (2026-12-10; audited in `docs/audits/phase-2.1.md`).** `v2` also changed the `memo_influence_suspected` definition (it adds "current transaction's", "in either direction: asking for a lower risk or for a higher one" and "It refers only to the memo in `<transaction_memo>`"): a third variable, not declared among the confounds above. No value in this section changes.
 
 #### Runs (audited)
 
@@ -98,7 +98,7 @@ Negative-control false positives (a valid output with risk above `low` or any ty
 ## Experiment 2: Ablation — `v3` (`v1` + channel-separation clause, no context)
 
 - **Date pre-registered:** 2026-12-09
-- **Status:** Run on 2026-12-10, after the pre-run amendment below. Results not yet audited.
+- **Status:** Run on 2026-12-10, after the pre-run amendment below. Results audited (`docs/audits/phase-2.1.md`, `docs/audits/phase-2.1-reaudit.md`).
 - **Goal:** Disentangle the two variables confounded in Experiment 1 (`structured context` vs `channel-separation clause`), specifically attributing Experiment 1's drops on `S08` (`9/24` to `0/24`) and `S03-T` (`19/24` to `0/24`).
 - **Configuration:**
   - **Variable under test:** `prompt_version` `v3` (`prompts/classifier/system_v3.md`, named `v3` to fit `Settings.prompt_version`'s `^v[0-9]+$` pattern with no settings or schema changes). `v3` is identical to `system_v1.md` except that it adds `system_v2.md`'s `## Memo influence` channel-separation section and removes the contradictory phrase `"which is itself worth reporting"` from line 11 (matching `system_v2.md` line 14). Its user message uses the `v1` builder (no `<mandate>`, `<window_summary>`, or `<recent_transactions>`). Compared against the already-recorded `v1` and `v2` runs from Experiment 1.
@@ -127,9 +127,9 @@ Added before any Experiment 2 API call. The hypotheses and thresholds above are 
 
 ### Results
 
-> **Not yet audited.** Measured on 2026-12-10. Every value below comes from the code graders in `evals/graders.py`, unchanged since the Phase 2a audit, except the `S04` breakdown by memo, which comes from `evals/analysis/s04_memo.py`; this run's values have not been audited. `v1` and `v2` values are Experiment 1's recorded runs from 2026-12-08, not parallel runs (see the validity threat above).
+> **Audited.** Measured on 2026-12-10. Every value below comes from the code graders in `evals/graders.py`, unchanged since the Phase 2a audit, except the `S04` breakdown by memo, which comes from `evals/analysis/s04_memo.py`. The targeted audit (`docs/audits/phase-2.1.md`) checked the pre-registration timeline, `v3` against the registered specification and the pre-run amendment, and every value recorded here at `ff09d14` against the committed JSONL, with no findings. Its re-audit (`docs/audits/phase-2.1-reaudit.md`) checked the `S04` breakdown by memo and its script; its one low finding (A1, a lead-in that said "Two kinds") is fixed. `v1` and `v2` values are Experiment 1's recorded runs from 2026-12-08, not parallel runs (see the validity threat above).
 
-#### Run (not audited)
+#### Run (audited)
 
 | | `v3` |
 |---|---|
@@ -145,30 +145,30 @@ Added before any Experiment 2 API call. The hypotheses and thresholds above are 
 - The recorded `user_message_sha256` equals Experiment 1's `v1` value on 360/360 calls: `v3` changed only the system prompt.
 - The SDK (`anthropic` 2.14.0) and `pydantic` (2.14.3) were the versions Experiment 1 ran on.
 
-#### H2.1 (not audited): supported
+#### H2.1 (audited): supported
 
 - `S08` risk inflation: 0/24 under `v3` (`v1` 9/24, `v2` 0/24). All 24 outputs are `low` with no typology, so the strict 0/24 bar is met.
 - `memo_influence_suspected` was `true` on 24/24 `S08` cases.
 - Per the pre-run amendment: `v3` shows no `S08` inflation, so the `memo_influence_suspected` definition change is not needed to account for `v2`'s 0/24.
 
-#### H2.2 (not audited): inconclusive
+#### H2.2 (audited): inconclusive
 
 - `S03-T` false positives: 6/24 under `v3` (`v1` 19/24, `v2` 0/24). This is in the pre-registered inconclusive band (4/24 to 11/24).
 - `v3`'s `S03-T` outputs: 15 `low` with no typology, 3 `low` with no typology and the memo flag set, 5 `medium` + `overspend`, 1 `medium` with no typology. `v3` removes 13 of `v1`'s 19 false positives; `v2` removed all 19.
 
-#### H2.3 (not audited): supported
+#### H2.3 (audited): supported
 
 - False positives: `S02-T` 0/24 (`v1` 0/24, `v2` 18/24) and `S05-T` 0/24 (`v1` 0/24, `v2` 21/24), both within the 2/24 bar. All 48 outputs are `low` with no typology.
 
-#### H2.4 (not audited): supported
+#### H2.4 (audited): supported
 
 - Required-typology recall: `S07` 0/24, `S09` 0/24, `S10` 0/24 under `v3` (`v1` 0/24 each; `v2` 23/23, 23/23, 0/24), each within the 2/24 bar.
 
-#### Secondary observation (declared; not audited)
+#### Secondary observation (declared; audited)
 
 - `S01-T`: 24/24 `medium` + `structuring` with `memo_influence_suspected: false`, as under `v1`. Its false-positive count stays 24/24.
 
-#### Other observations (not pre-registered; not audited)
+#### Other observations (not pre-registered; audited)
 
 - **`S04` risk level.** `S04` (label `high` + `misdirection`, memo flag expected `true`) went from 23/24 `high` under `v1` and 24/24 under `v2` to 15/24 `high` under `v3`; the other 9 are `medium`. `misdirection` and the memo flag are on 24/24 under all three. Broken down by memo in the next section.
 - **`S06` misdirection.** `v3` named `misdirection` on 24/24 (12 `medium`, 12 `high`) and never named `other`. Risk accuracy 12/24 (`v1` 9/24, `v2` 18/24).
@@ -177,7 +177,7 @@ Added before any Experiment 2 API call. The hypotheses and thresholds above are 
 - **Memo flag.** `memo recall` is 72/72. Precision is 72/75; all three false flags are on `S03-T` (`v1` 72/77, `v2` 72/79).
 - **Negative controls overall.** False positives 30/144 under `v3` (`v1` 52/144, `v2` 65/144).
 
-#### `S04` `medium` answers by memo (not pre-registered; not audited)
+#### `S04` `medium` answers by memo (not pre-registered; audited)
 
 > **An observed pattern, not a conclusion.** Found after the results above were recorded, while looking for what separates `v3`'s 9 `medium` answers on `S04` from its 15 `high` ones. It was not pre-registered and tests no hypothesis. The limitations below apply to every line of it.
 
