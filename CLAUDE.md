@@ -18,21 +18,36 @@ Consequences for code:
 
 ## Current phase
 
-Phase 2a: deterministic rule engine (R1-R6), an advisory Claude `ModelAssessment` with
-structured outputs, prompt v2 with bounded context, and an eval harness (labeled dataset,
-code graders, live runner) in the top-level `evals/` package, which is not shipped in the
-wheel. Phase 2b (a model grader for rationale groundedness) is not built. Do not add any
-agent framework.
+Phase 2.1. Phase 2a is merged (AlvLeoAI/Agent-Transaction-Monitoring#14): the deterministic
+rule engine (R1-R6), an advisory Claude `ModelAssessment` with structured outputs, prompt v2
+with bounded context, and an eval harness (labeled dataset, code graders, live runner) in the
+top-level `evals/` package, which is not shipped in the wheel. Experiment 1 (v1 vs v2) has
+run and its results are audited (`docs/eval/experiment-hypotheses.md`,
+`docs/audits/phase-2a.md`, `docs/audits/phase-2a-reaudit.md`).
 
-Eval rules:
-- The labels in `docs/eval/seed-scenarios.md` are the owner's. Never edit a label, invariant,
-  expected rule or scenario text; if one looks wrong, stop and report it with evidence.
-- Live eval runs (`python -m evals.run ... --confirm`) need the owner's explicit approval.
-  Never run one on your own initiative, and never in CI.
-- The holdout split is never used to iterate on prompts.
+Phase 2.1 work, in this order:
+1. Experiment 2: the ablation with `system_v3.md` (v1 plus the channel-separation clause, no
+   context), pre-registered in `docs/eval/experiment-hypotheses.md`.
+2. Prompt v4 with revised typology definitions.
+3. The S01-T relabel and a clean structuring negative control. The owner writes the labels.
+
+Phase 2b (a model grader for rationale groundedness) is not built. Do not add any agent
+framework.
+
+Eval rules (standing):
+- The seed labels in `docs/eval/seed-scenarios.md` are the owner's and are never edited by
+  Claude: no label, invariant, expected rule or scenario text. If one looks wrong, stop and
+  report it with evidence.
+- Every live run needs its hypotheses committed and pushed before it starts: a
+  `## Experiment <id>` section in `docs/eval/experiment-hypotheses.md`, cited with
+  `--experiment <id>`.
+- Never touch the holdout split (no runs, no prompt iteration) until a final configuration
+  is confirmed.
+- No live eval run (`python -m evals.run ... --confirm`) without the owner's explicit
+  approval. Never run one on your own initiative, and never in CI.
 - The dataset hash in `tests/test_eval_dataset.py` changes only deliberately, never to
-  silence a failure. Model-side modules never import `rules` or `engine`; the context is
-  computed in `pipeline.py`.
+  silence a failure. Model-side modules never import `rules`, `engine` or `pipeline`; the
+  context is computed in `pipeline.py`.
 
 Model-call rules (see `docs/architecture.md`):
 - One injected `MessagesClient`; no module-level client, no client per call. Non-streaming.
