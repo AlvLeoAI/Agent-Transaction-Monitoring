@@ -314,7 +314,7 @@ The runner prints the number of calls and an estimated cost, and calls the API o
 stops before a call whose worst-case cost could cross the cap and keeps every record written
 so far. Each run writes one JSONL file per run number, a `config.json` and a `report.md` to
 a timestamped directory under `evals/runs/`, which git ignores (Experiment 1's two run
-directories are committed). The configuration file is
+directories and Experiment 2's one are committed). The configuration file is
 written before the first call, so an interrupted run still records what it was.
 `python -m evals.report <run directory>` rebuilds the report offline from those files. The
 runner is never run in CI, and live runs need the owner's explicit approval.
@@ -340,6 +340,12 @@ timing and spread patterns that the rules do not check. This is eval-only: produ
 is unchanged, and a test checks that `monitor_transaction` still makes no model call without
 an alert. The runner computes findings, alert ids and context the same way the pipeline does,
 and a test compares them.
+
+### Offline analyses
+
+`evals/analysis/` holds scripts that reproduce figures a document quotes from committed
+runs, with no API call. `python -m evals.analysis.s04_memo` prints the `S04` breakdown by
+memo in Experiment 2's Results; a test checks that the document's tables are its output.
 
 ### Offline tests
 
