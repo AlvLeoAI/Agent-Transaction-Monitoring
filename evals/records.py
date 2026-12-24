@@ -1,10 +1,12 @@
 """What a live run writes: its configuration and one JSONL line per assessment."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
+from importlib import metadata
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated, Final
 
-from pydantic import Field, StrictInt
+from pydantic import Field, StrictInt, StringConstraints
 
 from agent_transaction_monitoring.assessment import ModelAssessment
 from agent_transaction_monitoring.domain import FrozenModel, Identifier
@@ -25,6 +27,36 @@ def run_filename(run: int) -> str:
     return f"run-{run}.jsonl"
 
 
+VersionText = Annotated[str, StringConstraints(min_length=1, pattern=r"^\S+$")]
+
+
+class DependencyVersions(FrozenModel):
+    """Installed versions of the packages a run's calls and validation go through."""
+
+    anthropic: VersionText
+    pydantic: VersionText
+    pydantic_core: VersionText
+    pydantic_settings: VersionText
+
+
+# Field name to distribution name, in the order the report header lists them.
+DEPENDENCY_DISTRIBUTIONS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "anthropic": "anthropic",
+        "pydantic": "pydantic",
+        "pydantic_core": "pydantic-core",
+        "pydantic_settings": "pydantic-settings",
+    }
+)
+
+
+def installed_dependencies() -> DependencyVersions:
+    """What is installed where the runner runs, read from each distribution's metadata."""
+    return DependencyVersions.model_validate(
+        {field: metadata.version(name) for field, name in DEPENDENCY_DISTRIBUTIONS.items()}
+    )
+
+
 class RunConfig(FrozenModel):
     """Everything needed to reproduce a run; the report header shows all of it."""
 
@@ -41,6 +73,9 @@ class RunConfig(FrozenModel):
     planned_calls: PositiveInt
     max_cost_micro_usd: NonNegativeInt
     hypotheses: HypothesesRef  # the pre-registered document this run tests
+    # None only in runs recorded before the runner wrote it (Experiments 1 and 2), whose
+    # config.json is kept exactly as recorded.
+    dependencies: DependencyVersions | None = None
 
 
 class RunOutcome(FrozenModel):

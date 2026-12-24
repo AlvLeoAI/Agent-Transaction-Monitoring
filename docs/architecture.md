@@ -316,6 +316,10 @@ so far. Each run writes one JSONL file per run number, a `config.json` and a `re
 a timestamped directory under `evals/runs/`, which git ignores (Experiment 1's two run
 directories and Experiment 2's one are committed). The configuration file is
 written before the first call, so an interrupted run still records what it was.
+The plan, `config.json` and the report header also give the installed versions of
+`anthropic`, `pydantic`, `pydantic-core` and `pydantic-settings`, read from the
+distributions' metadata. The field is optional: Experiments 1 and 2 were recorded before
+it existed, and their files are kept as recorded.
 `python -m evals.report <run directory>` rebuilds the report offline from those files. The
 runner is never run in CI, and live runs need the owner's explicit approval.
 

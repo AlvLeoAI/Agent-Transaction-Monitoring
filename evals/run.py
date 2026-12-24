@@ -50,12 +50,15 @@ from evals.graders import grade_all
 from evals.hypotheses import DEFAULT_HYPOTHESES, HypothesesError, HypothesesRef, resolve
 from evals.records import (
     CONFIG_FILENAME,
+    DEPENDENCY_DISTRIBUTIONS,
     REPORT_FILENAME,
+    DependencyVersions,
     EvalRecord,
     RunConfig,
     RunOutcome,
     RunSummary,
     append_record,
+    installed_dependencies,
     run_filename,
 )
 from evals.report import build_report
@@ -176,6 +179,7 @@ def main(
     client_factory: Callable[[Settings], MessagesClient] = build_messages_client,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     hypotheses: Callable[[Path, str], HypothesesRef] = resolve,
+    dependencies: Callable[[], DependencyVersions] = installed_dependencies,
 ) -> int:
     args = parse_args(argv)
     try:
@@ -207,6 +211,10 @@ def main(
     inputs = [call_inputs(v) for v in dataset if v.split is split]
     est = estimate(inputs, args.runs, settings, prompt.text)
     cap = est.worst_case_micro_usd if args.max_cost_micro_usd is None else args.max_cost_micro_usd
+    installed = dependencies()
+    installed_text = ", ".join(
+        f"{name} {getattr(installed, field)}" for field, name in DEPENDENCY_DISTRIBUTIONS.items()
+    )
 
     print(
         f"plan: prompt {prompt.version} ({prompt.sha256[:12]}), model {settings.model}, "
@@ -216,7 +224,8 @@ def main(
         f"{est.worst_case_micro_usd} worst case (output up to max_tokens={settings.max_tokens})\n"
         f"cost cap: {cap} micro-USD\n"
         f"hypotheses: experiment {hypotheses_ref.experiment} in {hypotheses_ref.path} "
-        f"at commit {hypotheses_ref.commit[:12]} ({hypotheses_ref.committed_at.isoformat()})"
+        f"at commit {hypotheses_ref.commit[:12]} ({hypotheses_ref.committed_at.isoformat()})\n"
+        f"installed: {installed_text}"
     )
     if not args.confirm:
         print("no calls made: pass --confirm to run")
@@ -240,6 +249,7 @@ def main(
         planned_calls=est.calls,
         max_cost_micro_usd=cap,
         hypotheses=hypotheses_ref,
+        dependencies=installed,
     )
     # Written before the first call and rewritten at the end, so a run that crashes or is
     # interrupted still leaves its configuration next to the records it wrote.
