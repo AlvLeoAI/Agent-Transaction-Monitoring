@@ -25,11 +25,19 @@ top-level `evals/` package, which is not shipped in the wheel. Experiment 1 (v1 
 run and its results are audited (`docs/eval/experiment-hypotheses.md`,
 `docs/audits/phase-2a.md`, `docs/audits/phase-2a-reaudit.md`).
 
+Experiment 2, the ablation with `system_v3.md` (v1 plus the channel-separation clause, no
+context), is done and audited (AlvLeoAI/Agent-Transaction-Monitoring#18,
+`docs/audits/phase-2.1.md`, `docs/audits/phase-2.1-reaudit.md`).
+
 Phase 2.1 work, in this order:
-1. Experiment 2: the ablation with `system_v3.md` (v1 plus the channel-separation clause, no
-   context), pre-registered in `docs/eval/experiment-hypotheses.md`.
-2. Prompt v4 with revised typology definitions.
-3. The S01-T relabel and a clean structuring negative control. The owner writes the labels.
+1. Experiment 3: `v2` and `v4` run side by side, on the same dependency versions. `v4` is
+   `v2` plus revised typology definitions only; risk-level wording is deferred to `v5`. The
+   owner provides the definitions and the hypotheses: do not write `system_v4.md` before
+   then.
+2. The S01-T relabel and a clean structuring negative control. The owner writes the labels.
+
+Dependencies are frozen until Experiment 3 has run: merge no dependency PR before then
+(AlvLeoAI/Agent-Transaction-Monitoring#24, anthropic 2.21.0, is held).
 
 Phase 2b (a model grader for rationale groundedness) is not built. Do not add any agent
 framework.
