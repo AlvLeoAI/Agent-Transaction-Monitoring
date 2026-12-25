@@ -32,9 +32,10 @@ context), is done and audited (AlvLeoAI/Agent-Transaction-Monitoring#18,
 Experiment 3 ran on 2026-12-25: `v2` and `v4` side by side, on the same dependency versions.
 `v4` (`system_v4.md`) is `v2` plus revised typology definitions only. Its results are
 recorded in `docs/eval/experiment-hypotheses.md` and are not yet audited: H3.1, H3.2 and
-H3.3 supported; H3.4 and H3.5 refuted, so `v4` is not adopted as it stands.
-`python -m evals.analysis.experiment_3 <v2 run> <v4 run>` reproduces every table. The work
-is in AlvLeoAI/Agent-Transaction-Monitoring#25.
+H3.3 supported; H3.4 and H3.5 refuted. `v4` is not adopted.
+`python -m evals.analysis.experiment_3 <v2 run> <v4 run>` reproduces every table, and
+`python -m evals.analysis.experiment_3_posthoc` the post-hoc observations, which were not
+pre-registered. The work is in AlvLeoAI/Agent-Transaction-Monitoring#25.
 
 Phase 2.1 work, in this order:
 1. The Antigravity audit of AlvLeoAI/Agent-Transaction-Monitoring#25. Do not merge it before
@@ -44,9 +45,9 @@ Phase 2.1 work, in this order:
 Risk-level wording is deferred to `v5`. The owner provides the wording and the hypotheses:
 do not write `system_v5.md` before then.
 
-Experiment 3 has run, so the dependency freeze has ended.
-AlvLeoAI/Agent-Transaction-Monitoring#24 (anthropic 2.21.0) is open and has not been
-reviewed under the dependency policy.
+Dependencies stay frozen until AlvLeoAI/Agent-Transaction-Monitoring#25 merges: merge or
+rebase no dependency PR before then. AlvLeoAI/Agent-Transaction-Monitoring#24 (anthropic
+2.21.0) is reviewed under the dependency policy after that, before Experiment 4.
 
 Phase 2b (a model grader for rationale groundedness) is not built. Do not add any agent
 framework.
