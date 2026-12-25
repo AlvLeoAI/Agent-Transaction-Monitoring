@@ -178,6 +178,12 @@ received. Nothing else is normalized.
 Every outcome produces a stored `ModelAssessment`. Invalid output is kept with its status and
 errors and is never used for anything.
 
+`schema_enforcement_failed` is one of the other stop reasons: models later than Claude 5.5
+can return it when an output does not match the schema. It is stored as
+`unexpected_stop_reason` and its text is never parsed, even when it happens to be valid. The
+pinned SDK does not list this value yet and passes the string through; a test sends such a
+response through the real SDK.
+
 ### `ModelAssessment` record
 
 An immutable model linked to the transaction by `transaction_id` and to its alerts by

@@ -5,6 +5,7 @@ audit record claims was sent. No socket is opened.
 """
 
 import json
+import logging
 from typing import Any
 
 import anthropic
@@ -134,6 +135,120 @@ def test_http_error_becomes_api_error_record(
     assert assessment.error_type == "BadRequestError"
     assert assessment.error_status_code == 400
     assert assessment.request_id == "req_wire_0001"
+
+
+# --- Claude Sonnet 5.6 responses, through the real SDK ------------------------------------
+
+SONNET = "claude-sonnet-5-6"
+THINKING_CANARY = "CANARY-thinking-text-must-not-be-kept"
+SIGNATURE_CANARY = "CANARY-signature-must-not-be-kept"
+REDACTED_CANARY = "CANARY-redacted-data-must-not-be-kept"
+THINKING_CANARIES = (THINKING_CANARY, SIGNATURE_CANARY, REDACTED_CANARY)
+
+
+def sonnet_body(stop_reason: str, text: str = json.dumps(VALID_OUTPUT)) -> dict[str, Any]:
+    """A Sonnet 5.6 response as the API sends it: thinking blocks first, then the answer."""
+    return {
+        "id": "msg_sonnet",
+        "type": "message",
+        "role": "assistant",
+        "model": SONNET,
+        "content": [
+            {"type": "thinking", "thinking": THINKING_CANARY, "signature": SIGNATURE_CANARY},
+            {"type": "redacted_thinking", "data": REDACTED_CANARY},
+            {"type": "thinking", "thinking": f"more {THINKING_CANARY}", "signature": "sig-2"},
+            {"type": "text", "text": text},
+        ],
+        "stop_reason": stop_reason,
+        "stop_sequence": None,
+        "stop_details": None,
+        "usage": {
+            "input_tokens": 900,
+            "output_tokens": 500,
+            "output_tokens_details": {"thinking_tokens": 380},
+        },
+    }
+
+
+def sonnet_assess(
+    body: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    classifier_prompt: Prompt,
+    tx: Transaction,
+) -> tuple[dict[str, Any], ModelAssessment]:
+    monkeypatch.setenv("ATM_MODEL", SONNET)
+    recorder = Recorder(body=body)
+    assessment = wire_assessor(recorder, Settings(), classifier_prompt).assess(
+        tx, [], [], no_context(tx)
+    )
+    (request,) = recorder.requests
+    sent: dict[str, Any] = json.loads(request.content)
+    return sent, assessment
+
+
+def assert_no_thinking_text(assessment: ModelAssessment, caplog: pytest.LogCaptureFixture) -> None:
+    stored = assessment.model_dump_json()
+    logged = " ".join(f"{r.getMessage()} {vars(r)}" for r in caplog.records)
+    for canary in THINKING_CANARIES:
+        assert canary not in stored
+        assert canary not in logged
+
+
+def test_a_sonnet_5_6_response_with_thinking_blocks_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+    classifier_prompt: Prompt,
+    injection_transaction: Transaction,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        sent, assessment = sonnet_assess(
+            sonnet_body("end_turn"), monkeypatch, classifier_prompt, injection_transaction
+        )
+    assert sent["model"] == SONNET
+    assert sent["thinking"] == {"type": "adaptive"}
+    assert assessment.validation_status == "valid"
+    assert assessment.assessment is not None
+    assert assessment.assessment.model_dump(mode="json") == VALID_OUTPUT
+    assert (assessment.requested_model, assessment.model, assessment.priced_as) == (
+        SONNET,
+        SONNET,
+        SONNET,
+    )
+    # The answer is the text block alone; the three thinking blocks are only counted.
+    assert assessment.raw_output == json.dumps(VALID_OUTPUT)
+    assert assessment.thinking_block_count == 3
+    # 900 * $2/M + 500 * $10/M = 6800 micro-USD; thinking tokens are output tokens.
+    assert assessment.usage is not None
+    assert assessment.usage.output_tokens == 500
+    assert assessment.cost_micro_usd == 6800
+    assert_no_thinking_text(assessment, caplog)
+
+
+def test_schema_enforcement_failed_is_stored_and_never_used(
+    monkeypatch: pytest.MonkeyPatch,
+    classifier_prompt: Prompt,
+    injection_transaction: Transaction,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The text is a perfectly valid answer: the stop reason alone must keep it from being used.
+    body = sonnet_body("schema_enforcement_failed")
+    with caplog.at_level(logging.DEBUG):
+        _, assessment = sonnet_assess(body, monkeypatch, classifier_prompt, injection_transaction)
+    assert assessment.stop_reason == "schema_enforcement_failed"
+    assert assessment.validation_status == "unexpected_stop_reason"
+    assert assessment.assessment is None
+    assert assessment.validation_errors == ()
+    # Stored as evidence: the raw text, its hash, the usage and the cost of a billed call.
+    assert assessment.raw_output == json.dumps(VALID_OUTPUT)
+    assert assessment.raw_output_sha256 is not None
+    assert assessment.thinking_block_count == 3
+    assert assessment.cost_micro_usd == 6800
+    (warning,) = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert warning.getMessage() == (
+        "model assessment not valid: status=unexpected_stop_reason request_id=req_wire_0001"
+    )
+    assert vars(warning)["stop_reason"] == "schema_enforcement_failed"
+    assert_no_thinking_text(assessment, caplog)
 
 
 def test_startup_builds_one_configured_client(
