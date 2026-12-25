@@ -287,6 +287,52 @@ def test_the_control_check_does_not_judge_a_seed_below_22_valid_outputs(
     assert "Not evaluable in the new `v2` run" in e3.control_summary(rows)
 
 
+# --- The committed Experiment 3 runs ------------------------------------------------------
+
+EXPERIMENT_3_V2 = ROOT / "evals" / "runs" / "20261225T163105Z-v2-dev"
+EXPERIMENT_3_V4 = ROOT / "evals" / "runs" / "20261225T163105Z-v4-dev"
+
+
+@pytest.fixture(scope="module")
+def experiment_3() -> e3.Analysis:
+    return e3.analyse(EXPERIMENT_3_V2, EXPERIMENT_3_V4)
+
+
+def test_the_results_quote_the_scripts_tables_for_the_committed_runs(
+    experiment_3: e3.Analysis,
+) -> None:
+    section = "\n".join(experiment_3_section())
+    rows = e3.control_check(experiment_3.control_counts, experiment_3.control_valid)
+    tables = {
+        "runs": e3.runs_table(experiment_3),
+        "valid outputs": e3.valid_table(experiment_3),
+        "control check": e3.control_table(rows),
+        "control summary": e3.control_summary(rows),
+        "bars": e3.bars_table(experiment_3),
+        "verdicts": e3.verdicts_table(experiment_3),
+        "declared notes": e3.notes_table(experiment_3),
+        "false positives": e3.false_positive_table(experiment_3),
+        "answers": e3.answers_table(experiment_3),
+        "not valid": e3.not_valid_table(experiment_3),
+    }
+    for name, table in tables.items():
+        assert table in section, name
+
+
+def test_the_committed_runs_give_the_recorded_verdicts(experiment_3: e3.Analysis) -> None:
+    verdicts = {
+        h.name: e3.verdict(h, experiment_3.test_counts, experiment_3.test_valid)[0]
+        for h in e3.HYPOTHESES
+    }
+    assert verdicts == {"H3.1": S, "H3.2": S, "H3.3": S, "H3.4": R, "H3.5": R}
+    # Both runs are complete, cite experiment 3 and recorded the same installed versions.
+    assert e3.run_notes(experiment_3) == []
+    rows = e3.control_check(experiment_3.control_counts, experiment_3.control_valid)
+    assert not any(row.flagged for row in rows)
+    assert all(row.evaluable for row in rows)
+    assert min(r.k for r in experiment_3.test_valid.values()) >= e3.MIN_VALID
+
+
 # --- Run directories ----------------------------------------------------------------------
 
 

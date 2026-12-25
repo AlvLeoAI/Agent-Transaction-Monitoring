@@ -204,6 +204,38 @@ def test_experiment_2_keeps_its_recorded_citation_and_report() -> None:
     assert "| anthropic version |" not in report
 
 
+EXPERIMENT_3_RUNS = {"v2": "20261225T163105Z-v2-dev", "v4": "20261225T163105Z-v4-dev"}
+
+
+@pytest.mark.parametrize(("version", "name"), EXPERIMENT_3_RUNS.items())
+def test_experiment_3_keeps_its_recorded_citation_versions_and_report(
+    version: str, name: str
+) -> None:
+    # Cites the pre-registration commit, used the prompt as it ships, recorded the installed
+    # versions the section states, completed every call and rebuilds the same report.
+    directory = runner.DEFAULT_OUTPUT_DIR / name
+    summary = RunSummary.model_validate_json((directory / CONFIG_FILENAME).read_bytes())
+    experiment_1 = RunSummary.model_validate_json(
+        (runner.DEFAULT_OUTPUT_DIR / EXPERIMENT_1_RUNS[0] / CONFIG_FILENAME).read_bytes()
+    )
+    config = summary.config
+    assert config.hypotheses.experiment == "3"
+    assert config.hypotheses.commit == "dab2a0c00828c80262ae017ee7b376d7f915495c"
+    assert config.prompt_version == version
+    assert config.prompt_sha256 == load_classifier_prompt(Settings().prompts_dir, version).sha256
+    assert config.dataset_sha256 == experiment_1.config.dataset_sha256
+    assert config.dependencies == DependencyVersions(
+        anthropic="2.16.0", pydantic="2.14.4", pydantic_core="2.50.5", pydantic_settings="2.16.4"
+    )
+    assert summary.outcome.completed_calls == config.planned_calls == 360
+    assert summary.outcome.stopped_early is None
+    report = (directory / REPORT_FILENAME).read_text(encoding="utf-8")
+    assert report_for_directory(directory) == report
+    assert "| experiment | 3 |" in report
+    assert "| anthropic version | 2.16.0 |" in report
+    assert "| pydantic-core version | 2.50.5 |" in report
+
+
 # --- Installed dependency versions --------------------------------------------------------
 
 PINNED = DependencyVersions(
