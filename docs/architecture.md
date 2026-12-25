@@ -396,6 +396,32 @@ own flags, so it ignores `ATM_MODEL`, `ATM_EFFORT` and `ATM_PROMPT_VERSION`; `--
 overrides `ATM_MAX_TOKENS` when given. A model without an entry in `MODEL_PRICING` is rejected at startup. The
 API key is not a setting: the Anthropic SDK reads `ANTHROPIC_API_KEY` from the environment.
 
+## Model selection and capacity (hypothetical scenario)
+
+The figures in this section are assumptions made to size the choice of model. They are not
+production data: this project has no production traffic.
+
+- **Load.** 200 agents, each making 50 payments a day: 10,000 payments a day.
+- **Alerting.** 2% of payments raise an alert: 200 alerts a day.
+- **Model calls.** The model is called only after an alert, once per alerted transaction:
+  about 200 model calls a day.
+
+Under these assumptions the model choice is decided as follows:
+
+- A configuration is a model, an effort level, an output token limit and a prompt version.
+  Configurations are compared in a pre-registered experiment
+  (`docs/eval/experiment-hypotheses.md`), with the bars set before the run.
+- The cheapest configuration that meets every bar wins. Cost is what the runner records per
+  call, from `MODEL_PRICING`.
+- Patterns that fire no rule do not reach the model in production, whichever model is
+  chosen: `monitor_transaction` makes no model call without an alert. The eval runner asks
+  the model about such cases anyway (see [Live runner](#live-runner)), so its results on
+  them describe the model, not what production would catch.
+
+For scale: Experiment 3 measured a mean of 595 micro-USD per call for `v4`, the prompt
+Experiment 4 tests, on Claude Haiku 5.5 at effort `low`, which is about 0.12 USD a day at
+200 calls. No Claude Sonnet 5.6 call has been measured.
+
 ## Money
 
 Amounts are integers in atomic units. Supported currencies and their decimal scales live in

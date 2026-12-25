@@ -154,4 +154,6 @@ used to iterate on prompts. See [docs/architecture.md](docs/architecture.md#eval
 ## Docs
 
 - [Architecture](docs/architecture.md)
+- [Model selection and capacity](docs/architecture.md#model-selection-and-capacity-hypothetical-scenario):
+  a hypothetical scenario (200 agents, 50 payments a day each, 2% alerting), not production data.
 - [Threat model](docs/threat-model.md)
