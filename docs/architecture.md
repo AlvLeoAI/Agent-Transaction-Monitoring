@@ -355,6 +355,11 @@ and a test compares them.
 `evals/analysis/` holds scripts that reproduce figures a document quotes from committed
 runs, with no API call. `python -m evals.analysis.s04_memo` prints the `S04` breakdown by
 memo in Experiment 2's Results; a test checks that the document's tables are its output.
+`python -m evals.analysis.experiment_3 <v2 run> <v4 run>` applies Experiment 3's counting
+rule to two run directories: it prints the valid outputs per seed, the control check against
+Experiment 1's `v2` run, every H3.1 to H3.5 bar with its count, and each verdict. Its bars
+and reference values are transcribed from the section; tests check them against the
+section's text, and Experiment 1's `v2` run must reproduce every reference value.
 
 ### Offline tests
 
