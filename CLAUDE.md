@@ -29,15 +29,24 @@ Experiment 2, the ablation with `system_v3.md` (v1 plus the channel-separation c
 context), is done and audited (AlvLeoAI/Agent-Transaction-Monitoring#18,
 `docs/audits/phase-2.1.md`, `docs/audits/phase-2.1-reaudit.md`).
 
+Experiment 3 ran on 2026-12-25: `v2` and `v4` side by side, on the same dependency versions.
+`v4` (`system_v4.md`) is `v2` plus revised typology definitions only. Its results are
+recorded in `docs/eval/experiment-hypotheses.md` and are not yet audited: H3.1, H3.2 and
+H3.3 supported; H3.4 and H3.5 refuted, so `v4` is not adopted as it stands.
+`python -m evals.analysis.experiment_3 <v2 run> <v4 run>` reproduces every table. The work
+is in AlvLeoAI/Agent-Transaction-Monitoring#25.
+
 Phase 2.1 work, in this order:
-1. Experiment 3: `v2` and `v4` run side by side, on the same dependency versions. `v4` is
-   `v2` plus revised typology definitions only; risk-level wording is deferred to `v5`. The
-   owner provides the definitions and the hypotheses: do not write `system_v4.md` before
-   then.
+1. The Antigravity audit of AlvLeoAI/Agent-Transaction-Monitoring#25. Do not merge it before
+   the audit; the owner decides the merge.
 2. The S01-T relabel and a clean structuring negative control. The owner writes the labels.
 
-Dependencies are frozen until Experiment 3 has run: merge no dependency PR before then
-(AlvLeoAI/Agent-Transaction-Monitoring#24, anthropic 2.21.0, is held).
+Risk-level wording is deferred to `v5`. The owner provides the wording and the hypotheses:
+do not write `system_v5.md` before then.
+
+Experiment 3 has run, so the dependency freeze has ended.
+AlvLeoAI/Agent-Transaction-Monitoring#24 (anthropic 2.21.0) is open and has not been
+reviewed under the dependency policy.
 
 Phase 2b (a model grader for rationale groundedness) is not built. Do not add any agent
 framework.
