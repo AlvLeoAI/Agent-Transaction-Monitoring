@@ -44,9 +44,9 @@ Phase 2.1 work:
 Risk-level wording is deferred to `v5`. The owner provides the wording and the hypotheses:
 do not write `system_v5.md` before then.
 
-Dependencies stay frozen until AlvLeoAI/Agent-Transaction-Monitoring#25 merges: merge or
-rebase no dependency PR before then. AlvLeoAI/Agent-Transaction-Monitoring#24 (anthropic
-2.21.0) is reviewed under the dependency policy after that, before Experiment 4.
+Dependencies stay frozen until Experiment 4 has run: merge or rebase no dependency PR before
+then. AlvLeoAI/Agent-Transaction-Monitoring#24 (anthropic 2.21.0) stays on hold. It would
+not help Experiment 4: the SDK first lists `claude-sonnet-5-6` in 2.24.0.
 
 Phase 2b (a model grader for rationale groundedness) is not built. Do not add any agent
 framework.
