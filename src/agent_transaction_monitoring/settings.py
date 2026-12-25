@@ -50,6 +50,14 @@ class ModelPricing(FrozenModel):
 # counts all input tokens toward that threshold, cache reads and cache writes included, which
 # is what TokenUsage.prompt_tokens computes. Cache reads are 0.1x input, 5-minute cache
 # writes 1.25x input. Update together with the model default; an unpriced model is rejected.
+#
+# Claude Sonnet 5.6: same page, checked 2026-12-25. It has one row ($2 input, $10 output,
+# $2.50 5-minute cache writes, $0.10 cache hits per million tokens) and no price by prompt
+# length: the page's "Long context pricing" section says Claude 4.6 and later models, except
+# Claude Haiku 5.5, include the full 1M token context window at standard pricing. Its
+# long-context card therefore repeats the standard one, and the threshold is the context
+# window. Cache reads on this model are 0.05x input (the page's footnote 2), 5-minute cache
+# writes 1.25x input.
 MODEL_PRICING: Mapping[str, ModelPricing] = MappingProxyType(
     {
         "claude-haiku-5-5": ModelPricing(
@@ -60,6 +68,15 @@ MODEL_PRICING: Mapping[str, ModelPricing] = MappingProxyType(
                 input=500_000, output=2_500_000, cache_write_5m=625_000, cache_read=50_000
             ),
             long_context_threshold_tokens=100_000,
+        ),
+        "claude-sonnet-5-6": ModelPricing(
+            standard=TokenPrices(
+                input=2_000_000, output=10_000_000, cache_write_5m=2_500_000, cache_read=100_000
+            ),
+            long_context=TokenPrices(
+                input=2_000_000, output=10_000_000, cache_write_5m=2_500_000, cache_read=100_000
+            ),
+            long_context_threshold_tokens=1_000_000,
         ),
     }
 )

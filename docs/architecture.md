@@ -204,7 +204,8 @@ An immutable model linked to the transaction by `transaction_id` and to its aler
   to the next micro-USD, and `priced_as`. Prices come from Anthropic's pricing page; the
   source URL and the date checked sit next to the table. Claude Haiku 5.5 has a higher rate
   card for prompts over 100,000 tokens, where the prompt counts input, cache-write and
-  cache-read tokens.
+  cache-read tokens. Claude Sonnet 5.6 is priced as well, with one rate card for every
+  prompt length; the default model is still Claude Haiku 5.5.
 
 The record's validator enforces the invariants: an assessment exists if and only if the
 status is `valid`, the hash matches the raw output, and an `api_error` has no usage and no

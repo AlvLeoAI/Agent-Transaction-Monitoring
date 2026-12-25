@@ -306,6 +306,16 @@ def test_cost_switches_rate_card_above_long_context_threshold() -> None:
     assert above == 50_001  # 100_000 * 0.50 + 1 * 0.05, rounded up
 
 
+def test_sonnet_5_6_cost_has_one_rate_card() -> None:
+    # 1000 * $2/M + 200 * $10/M = $0.004 = 4000 micro-USD
+    assert cost_micro_usd("claude-sonnet-5-6", usage(1000, 200)) == 4000
+    # cache write 1.25x, cache read 0.05x of input
+    assert cost_micro_usd("claude-sonnet-5-6", usage(0, 0, write=1000, read=1000)) == 2600
+    # No higher price for long prompts, unlike Claude Haiku 5.5.
+    assert cost_micro_usd("claude-sonnet-5-6", usage(100_000, 0, read=1)) == 200_001
+    assert cost_micro_usd("claude-sonnet-5-6", usage(1_000_001, 0)) == 2_000_002
+
+
 def test_unpriced_model_raises() -> None:
     with pytest.raises(KeyError):
         cost_micro_usd("claude-unknown", usage(1, 1))
