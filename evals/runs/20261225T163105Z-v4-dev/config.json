@@ -1,0 +1,33 @@
+{
+  "config": {
+    "prompt_version": "v4",
+    "prompt_sha256": "9d1fef44a741647a609ae5677950ef8b79e3dde5c9f726f541a39063e76ac064",
+    "model": "claude-haiku-5-5",
+    "effort": "low",
+    "max_tokens": 2048,
+    "runs": 3,
+    "split": "dev",
+    "dataset_sha256": "8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a",
+    "dataset_seed": "atm-phase2-dataset-v1",
+    "variant_count": 120,
+    "planned_calls": 360,
+    "max_cost_micro_usd": 552648,
+    "hypotheses": {
+      "path": "docs/eval/experiment-hypotheses.md",
+      "commit": "dab2a0c00828c80262ae017ee7b376d7f915495c",
+      "committed_at": "2026-12-25T12:53:44-03:00",
+      "experiment": "3"
+    },
+    "dependencies": {
+      "anthropic": "2.16.0",
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "pydantic_settings": "2.16.4"
+    }
+  },
+  "outcome": {
+    "completed_calls": 360,
+    "total_cost_micro_usd": 214106,
+    "stopped_early": null
+  }
+}

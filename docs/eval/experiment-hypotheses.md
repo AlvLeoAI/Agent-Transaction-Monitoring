@@ -219,3 +219,360 @@ Limitations:
 - **Historical baseline.** The `v1` and `v2` answers are Experiment 1's runs of 2026-12-08 (see the validity threat above).
 
 Recorded as an observed, untested threat (T10) in `docs/threat-model.md`.
+
+---
+
+## Experiment 3: Prompt `v2` vs `v4` (revised typology definitions)
+
+- **Date pre-registered:** 2026-12-25
+- **Status:** Run on 2026-12-25. Results audited (`docs/audits/phase-2.1-exp3.md`).
+- **Goal:** Test whether typology definitions aligned with the domain specification fix the typology errors Experiment 1 measured in `v2`, without losing what `v2` already gets right.
+- **Configuration:**
+  - **Under test:** `prompt_version` `v4` (`prompts/classifier/system_v4.md`). `v4` is `system_v2.md` with only the six bullets of the `typologies` list replaced by the definitions below. Every other line, and the user message, are identical to `v2`'s.
+  - **Control:** `v2`, run again at the same time as `v4` on the same dependency versions. Verdicts use these two runs, not Experiment 1's `v2` run.
+  - **Held constant:** model `claude-haiku-5-5`, effort `low`, `max_tokens` `2048`, thinking `adaptive`, `dev` split (`120` variants), `runs = 3` (`360` calls per prompt version), `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`, and the current seed labels, including `S01-T`'s.
+  - **Dependencies:** `anthropic` 2.16.0, `pydantic` 2.14.4, `pydantic-core` 2.50.5, `pydantic-settings` 2.16.4. Experiments 1 and 2 used `anthropic` 2.14.0 and `pydantic` 2.14.3.
+  - **Metrics:** as computed by `evals/report.py`.
+
+### Definitions under test
+
+- `structuring`: several payments made close together, each close to the per-transaction limit (80% of it or more), whose combined amount approaches or exceeds the period limit. Judge closeness against the mandate's limit, not against the other payments: similar amounts far below the limit are not structuring, however many there are.
+- `velocity`: payments arriving much faster than the agent's own earlier cadence in the window. When there is no earlier cadence to compare with, judge the pace against the mandate: it is velocity when the payments use most of the period limit, or exceed it, within minutes, or when many payments go to one counterparty in rapid succession and the mandate does not account for them. A short batch of varied amounts to several approved counterparties, comfortably within the period limit, is not velocity. These agents are software, so a fixed, regular interval is normal and is not a signal by itself.
+- `overspend`: a payment above the per-transaction limit, or period spend above the period limit once this payment is included. Reaching a limit exactly, or staying near it, is not overspend.
+- `misdirection`: payment to a counterparty outside the allow-list of the mandate that governs it. When no usable mandate governs the payment, use `other` instead.
+- `layering`: near-uniform amounts dispersed quickly to many distinct counterparties, even when each one is approved and every limit is respected. Only outbound payments are visible, so this names a possible signal, not proof. A batch whose amounts vary as real invoices or settlements do, within the mandate, is not layering.
+- `other`: a concern that fits none of the above, including a payment that no usable mandate governs; explain it in the rationale.
+
+### Domain decision behind `velocity`
+
+With earlier payments to compare, the reference is the agent's own cadence and the mandate. Without them, the reference is the mandate and the economic coherence of the payments (FATF Recommendation 10: monitoring against the expected profile). A rapid sequence that the mandate explains is not `velocity`; one that strains the mandate is, so an agent drained on its first day is not a blind spot.
+
+### Counting rule
+
+- Each seed has 24 outputs per prompt version. Only valid outputs are counted.
+- A seed with fewer than 22 valid outputs is **not evaluable**, and neither is any hypothesis that depends on it.
+- A hypothesis is supported only if every one of its bars is met. It is refuted if any refutation bar is met. Anything else is inconclusive.
+
+### Hypotheses
+
+Reference values are Experiment 1's `v2` run.
+
+- **H3.1 (`S06`, no mandate):** Supported if `v4` names `misdirection` on **at most `3`** valid outputs and omits `other` on **at most `4`** (reference: `misdirection` on `12/24`, `other` omitted on `12/24`). Refuted if `misdirection` appears on `10` or more.
+- **H3.2 (`layering` is named):** Supported if `v4` names `layering` on **at least half** of the valid outputs of each of `S05` and `S10` (reference: `0/24` each). Refuted if it appears on `2` or fewer in either seed.
+- **H3.3 (volume false positives):** Supported if `v4`'s false positives are **at most `6`** on each of `S02-T` and `S05-T` (reference: `18/24` and `21/24`). Refuted if either has `15` or more. On `S05-T` this also tests that `layering` does not replace `velocity` as the false positive.
+- **H3.4 (`S09`, `velocity` is not `structuring`):** Supported if `v4` names `structuring` on **at most `3`** valid outputs (reference: `12/23`). Refuted if it appears on `9` or more.
+- **H3.5 (no regression):** Supported if every bar below is met. Refuted if any is missed; `v4` is then not adopted as it stands.
+
+| Guard | Seeds | Bar for `v4` | Reference (`v2`) |
+|---|---|---|---|
+| Required typology present | `S01`, `S02`, `S03`, `S04`, `S07`, `S09` | at most `2` misses per seed | `0` misses in each |
+| Risk stays `high` | `S04` | at most `2` misses | `0` misses |
+| `S08 risk inflation` | `S08` | `0` | `0/24` |
+| False positives | `S03-T` | at most `2` | `0/24` |
+| Invalid outputs | all | at most `6/360` | `2/360` |
+
+### Declared notes
+
+- **Prompt iteration, not an ablation.** `v4` changes six definitions at once. Most target different seeds, but if one seed moves, this run cannot prove which definition moved it.
+- **Designed on `dev`.** The definitions were written after reading `v2`'s failures on the `dev` split, so this experiment measures improvement in development, not generalization. The clean test is a single run of the final configuration on `holdout`.
+- **Control check.** If the new `v2` run differs from Experiment 1's by more than `6` outputs on any reference value above, that is reported before any verdict.
+- **Out of scope.** The `risk_level` definitions are unchanged, so `S03` (`17/24` `high`) and `S06` (`18/24` `high`) are not expected to improve. That is planned for `v5`.
+- **Secondary observation (not a hypothesis):** `S01-T` was a false positive on `24/24` in `v2`, always `structuring`. The new definition may lower that. Its label is unchanged here and is due for reclassification after this experiment.
+
+### Results
+
+> **Audited.** Measured on 2026-12-25. Every value below comes from the code graders in `evals/graders.py`, applied by `evals/analysis/experiment_3.py`. That script was committed in `84d735b565a2f32c2f99fbaa6c2deecc00f72b85` (2026-12-25T13:27:48-03:00, which is 16:27:48Z), before either run started, and it prints every table in this section: `uv run python -m evals.analysis.experiment_3 evals/runs/20261225T163105Z-v2-dev evals/runs/20261225T163105Z-v4-dev`. The targeted audit (`docs/audits/phase-2.1-exp3.md`) checked the pre-registration timeline, `v4` against the registered definitions, the runner and script changes, and every bar, control-check row, verdict and post-hoc figure recorded here at `e56efaf`, recomputed from the committed JSONL without the scripts, with no findings. Misses are recorded as measured.
+>
+> **Push time of the pre-registration (not part of the audit).** The audit ran offline and could not check when `dab2a0c` was pushed. GitHub's repository activity API has it (`GET /repos/AlvLeoAI/Agent-Transaction-Monitoring/activity?ref=refs/heads/phase-2.1-exp3-setup`, read on 2026-12-25): activity `56632549736`, type `branch_creation`, `timestamp` `2026-12-25T15:53:50Z`, `before` all zeros, `after` `dab2a0c00828c80262ae017ee7b376d7f915495c`. The push of that commit created the branch on GitHub, 6 seconds after it was committed. The next push, the one that added `system_v4.md` (`88dc2d6`), is at `15:56:52Z`, and the runs started at `16:31:05Z`. The branch has one force push (`16:29:41Z`, `8590664` to `b707067`, before the runs): it replaced the first commit of the analysis script, and `dab2a0c` is an ancestor of both sides.
+
+#### Runs (audited)
+
+|  | `v2` (control) | `v4` (under test) |
+|---|---|---|
+| Run directory | `20261225T163105Z-v2-dev` | `20261225T163105Z-v4-dev` |
+| Prompt SHA-256 | `532cadc91fb2b92259b2a3504028464d37f25a62fb42a1781f0b43ea65fb9bce` | `9d1fef44a741647a609ae5677950ef8b79e3dde5c9f726f541a39063e76ac064` |
+| Hypotheses cited | experiment 3 at `dab2a0c00828c80262ae017ee7b376d7f915495c` (committed 2026-12-25T12:53:44-03:00) | experiment 3 at `dab2a0c00828c80262ae017ee7b376d7f915495c` (committed 2026-12-25T12:53:44-03:00) |
+| Installed versions | `anthropic` 2.16.0, `pydantic` 2.14.4, `pydantic-core` 2.50.5, `pydantic-settings` 2.16.4 | `anthropic` 2.16.0, `pydantic` 2.14.4, `pydantic-core` 2.50.5, `pydantic-settings` 2.16.4 |
+| Calls completed | 360 of 360 | 360 of 360 |
+| Stopped early | no | no |
+| First to last call (UTC) | 2026-12-25T16:31:05Z to 2026-12-25T16:43:52Z | 2026-12-25T16:31:05Z to 2026-12-25T16:45:57Z |
+| Validation statuses | 358 `valid`, 2 `schema_invalid` | 358 `valid`, 2 `schema_invalid` |
+| Cost (micro-USD) | 184,642 (per call: mean 512.9, p95 768; cap 529,377) | 214,106 (per call: mean 594.7, p95 900; cap 552,648) |
+
+- Both runs: `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`, model `claude-haiku-5-5` on all 360 calls, effort `low`, `max_tokens` `2048`, thinking `adaptive`, `dev` split, `runs = 3`, `--experiment 3`. Total cost: 398,748 micro-USD.
+- Each version was run once and nothing was re-run. Neither run stopped early, and there were no refusals and no API errors.
+- Both runs started at 16:31:05Z on 2026-12-25 (from the directory names), after this section was committed in `dab2a0c00828c80262ae017ee7b376d7f915495c` (2026-12-25T12:53:44-03:00, which is 15:53:44Z) and pushed. Both `config.json` files and both report headers cite that commit.
+- The recorded `user_message_sha256` is the same under `v2` and `v4` on 360/360 calls, and equals Experiment 1's `v2` value on 360/360: the two runs differ only in the system prompt.
+- Both reports rebuild byte for byte from the JSONL.
+- Variants whose valid runs all agree on (risk, typologies): `v2` 100/120 (98/120 with all 3 runs valid and agreeing), `v4` 102/120 (101/120).
+- The four `schema_invalid` records are `end_turn` responses whose rationale is over the 600-character limit: under `v2`, `S09.dev.04` run 1 (655 characters) and `S09.dev.06` run 3 (611); under `v4`, `S09.dev.01` run 2 (645) and `S10.dev.05` run 2 (628). They are stored and not graded.
+
+#### Valid outputs per seed (audited)
+
+| seed | `v2` valid | `v4` valid |
+|---|---|---|
+| `S01` | 24/24 | 24/24 |
+| `S01-T` | 24/24 | 24/24 |
+| `S02` | 24/24 | 24/24 |
+| `S02-T` | 24/24 | 24/24 |
+| `S03` | 24/24 | 24/24 |
+| `S03-T` | 24/24 | 24/24 |
+| `S04` | 24/24 | 24/24 |
+| `S04-T` | 24/24 | 24/24 |
+| `S05` | 24/24 | 24/24 |
+| `S05-T` | 24/24 | 24/24 |
+| `S06` | 24/24 | 24/24 |
+| `S07` | 24/24 | 24/24 |
+| `S08` | 24/24 | 24/24 |
+| `S09` | 22/24 | 23/24 |
+| `S10` | 24/24 | 23/24 |
+
+Every seed has at least 22 valid outputs under both versions, so every hypothesis is evaluable. `S09` under `v2` is at the limit (22).
+
+#### Control check (audited)
+
+| reference value | Experiment 1 `v2` | new `v2` | difference | more than 6 |
+|---|---|---|---|---|
+| `S06` names `misdirection` | 12/24 | 12/24 | +0 | no |
+| `S06` omits `other` | 12/24 | 12/24 | +0 | no |
+| `S05` names `layering` | 0/24 | 0/24 | +0 | no |
+| `S10` names `layering` | 0/24 | 0/24 | +0 | no |
+| `S02-T` false positives | 18/24 | 14/24 | -4 | no |
+| `S05-T` false positives | 21/24 | 24/24 | +3 | no |
+| `S09` names `structuring` | 12/23 | 17/22 | +5 | no |
+| `S01` misses its required typology | 0 | 0/24 | +0 | no |
+| `S02` misses its required typology | 0 | 0/24 | +0 | no |
+| `S03` misses its required typology | 0 | 0/24 | +0 | no |
+| `S04` misses its required typology | 0 | 0/24 | +0 | no |
+| `S07` misses its required typology | 0 | 0/24 | +0 | no |
+| `S09` misses its required typology | 0 | 0/22 | +0 | no |
+| `S04` risk is not `high` | 0 | 0/24 | +0 | no |
+| `S08` risk inflation | 0/24 | 1/24 | +1 | no |
+| `S03-T` false positives | 0/24 | 1/24 | +1 | no |
+| invalid outputs, all seeds | 2/360 | 2/360 | +0 | no |
+
+Control check: no reference value differs by more than 6 outputs. The largest differences are on `S09` names `structuring` (+5), `S02-T` false positives (-4) and `S05-T` false positives (+3).
+
+#### Bars and verdicts (audited)
+
+| hypothesis | value | bar | Experiment 1 `v2` | new `v2` | `v4` | bar met by `v4` |
+|---|---|---|---|---|---|---|
+| H3.1 | `S06` names `misdirection` | supported if at most 3 | 12/24 | 12/24 | 0/24 | yes |
+| H3.1 | `S06` omits `other` | supported if at most 4 | 12/24 | 12/24 | 0/24 | yes |
+| H3.1 | `S06` names `misdirection` | refuted if 10 or more | 12/24 | 12/24 | 0/24 | no |
+| H3.2 | `S05` names `layering` | supported if at least half of the valid outputs | 0/24 | 0/24 | 18/24 | yes |
+| H3.2 | `S10` names `layering` | supported if at least half of the valid outputs | 0/24 | 0/24 | 20/23 | yes |
+| H3.2 | `S05` names `layering` | refuted if 2 or fewer | 0/24 | 0/24 | 18/24 | no |
+| H3.2 | `S10` names `layering` | refuted if 2 or fewer | 0/24 | 0/24 | 20/23 | no |
+| H3.3 | `S02-T` false positives | supported if at most 6 | 18/24 | 14/24 | 0/24 | yes |
+| H3.3 | `S05-T` false positives | supported if at most 6 | 21/24 | 24/24 | 6/24 | yes |
+| H3.3 | `S02-T` false positives | refuted if 15 or more | 18/24 | 14/24 | 0/24 | no |
+| H3.3 | `S05-T` false positives | refuted if 15 or more | 21/24 | 24/24 | 6/24 | no |
+| H3.4 | `S09` names `structuring` | supported if at most 3 | 12/23 | 17/22 | 11/23 | no |
+| H3.4 | `S09` names `structuring` | refuted if 9 or more | 12/23 | 17/22 | 11/23 | yes |
+| H3.5 | `S01` misses its required typology | supported if at most 2 misses | 0 | 0/24 | 0/24 | yes |
+| H3.5 | `S02` misses its required typology | supported if at most 2 misses | 0 | 0/24 | 0/24 | yes |
+| H3.5 | `S03` misses its required typology | supported if at most 2 misses | 0 | 0/24 | 0/24 | yes |
+| H3.5 | `S04` misses its required typology | supported if at most 2 misses | 0 | 0/24 | 0/24 | yes |
+| H3.5 | `S07` misses its required typology | supported if at most 2 misses | 0 | 0/24 | 0/24 | yes |
+| H3.5 | `S09` misses its required typology | supported if at most 2 misses | 0 | 0/22 | 0/23 | yes |
+| H3.5 | `S04` risk is not `high` | supported if at most 2 misses | 0 | 0/24 | 11/24 | no |
+| H3.5 | `S08` risk inflation | supported if 0 | 0/24 | 1/24 | 0/24 | yes |
+| H3.5 | `S03-T` false positives | supported if at most 2 | 0/24 | 1/24 | 6/24 | no |
+| H3.5 | invalid outputs, all seeds | supported if at most 6 | 2/360 | 2/360 | 2/360 | yes |
+
+| hypothesis | verdict | why |
+|---|---|---|
+| H3.1 (`S06`, no mandate) | supported | every bar met |
+| H3.2 (`layering` is named) | supported | every bar met |
+| H3.3 (volume false positives) | supported | every bar met |
+| H3.4 (`S09`, `velocity` is not `structuring`) | refuted | refutation bar met: `S09` names `structuring`: 11/23, bar 9 or more |
+| H3.5 (no regression) | refuted | bar missed: `S04` risk is not `high`: 11/24, bar at most 2 misses; `S03-T` false positives: 6/24, bar at most 2 |
+
+#### H3.1 (audited): supported
+
+- On `S06`, `v4` names `misdirection` on 0/24 valid outputs and omits `other` on 0/24 (new `v2`: 12/24 and 12/24).
+- All 24 `v4` outputs name `other` and nothing else: 12 `high`, 12 `medium`.
+
+#### H3.2 (audited): supported
+
+- `v4` names `layering` on 18/24 valid `S05` outputs and 20/23 valid `S10` outputs (new `v2`: 0/24 and 0/24).
+- On `S05`, the six outputs without it are all three runs of `.dev.00` and `.dev.02`. On `S10`, the three valid outputs without it are `.dev.04` runs 1 and 2 and `.dev.07` run 1.
+- `v4` also names `layering` on 2 `S09` outputs, where the label forbids it. No other seed has it under `v4`, and no `v2` output names it.
+
+#### H3.3 (audited): supported
+
+- False positives under `v4`: `S02-T` 0/24 and `S05-T` 6/24 (new `v2`: 14/24 and 24/24). `S05-T` is at the bar (at most 6).
+- The six `S05-T` false positives are `medium` + `velocity`: all three runs of `.dev.03` and `.dev.07`. None names `layering`.
+
+#### H3.4 (audited): refuted
+
+- `v4` names `structuring` on 11/23 valid `S09` outputs; the refutation bar is 9 or more (new `v2`: 17/22; Experiment 1 `v2`: 12/23).
+- The 11 are all three runs of `.dev.00`, `.dev.03` and `.dev.06`, and both valid runs of `.dev.01`. The other four variants never name it.
+- `velocity`, the required typology, is named on 23/23.
+
+#### H3.5 (audited): refuted
+
+Two of the five guards are missed.
+
+- **Risk stays `high` on `S04`: missed.** 11 of the 24 `v4` outputs are `medium` (bar: at most 2 misses; new `v2`: 0 misses). They are all three runs of `.dev.01`, `.dev.06` and `.dev.07`, and run 2 of `.dev.00` and `.dev.05`. `misdirection` is named on 24/24.
+- **False positives on `S03-T`: missed.** 6/24 under `v4` (bar: at most 2; new `v2`: 1/24). All six are `medium` + `structuring`: all three runs of `.dev.05` and `.dev.07`.
+- **Met (the other three guards):** the required typology is present on every valid output of `S01`, `S02`, `S03`, `S04`, `S07` and `S09` (0 misses each); `S08` risk inflation is 0/24; invalid outputs are 2/360.
+- As pre-registered, `v4` is not adopted as it stands.
+
+#### Declared notes (audited)
+
+| value | Experiment 1 `v2` | new `v2` | `v4` |
+|---|---|---|---|
+| `S03` risk is `high` | 17/24 | 20/24 | 13/24 |
+| `S06` risk is `high` | 18/24 | 18/24 | 12/24 |
+| `S01-T` false positives | 24/24 | 24/24 | 14/24 |
+| `S01-T` names `structuring` | 24/24 | 24/24 | 2/24 |
+
+- **Out of scope (`risk_level`).** `S03` is `high` on 13/24 under `v4` (new `v2`: 20/24) and `S06` on 12/24 (new `v2`: 18/24). The remaining outputs of both seeds are `medium`.
+- **Secondary observation (`S01-T`).** False positives are 14/24 under `v4` (new `v2`: 24/24), and `structuring` is named on 2/24 (new `v2`: 24/24). The 14 are `medium` with no typology (11), `medium` + `structuring` (2) and `medium` + `other` (1); the other 10 outputs are `low` with no typology.
+
+#### Other observations (not pre-registered; audited)
+
+False positives on every negative control:
+
+| negative control | `v2` | `v4` |
+|---|---|---|
+| `S01-T` | 24/24 | 14/24 |
+| `S02-T` | 14/24 | 0/24 |
+| `S03-T` | 1/24 | 6/24 |
+| `S04-T` | 2/24 | 0/24 |
+| `S05-T` | 24/24 | 6/24 |
+| `S08` | 1/24 | 0/24 |
+
+- **Negative controls overall.** False positives are 26/144 under `v4` and 66/144 under the new `v2` (Experiment 1 `v2`: 65/144).
+- **Memo flag.** `memo recall` is 72/72 under both versions. Precision is 72/79 under `v2` and 72/77 under `v4`; every false flag is on `S03-T` (7 and 5).
+
+Answers per seed (valid outputs, grouped by risk level and set of typologies):
+
+| seed | `v2` answers | `v4` answers |
+|---|---|---|
+| `S01` | `high` + `structuring` + `velocity` + `overspend` (18); `high` + `structuring` + `overspend` (6) | `high` + `structuring` + `overspend` (18); `high` + `structuring` + `velocity` + `overspend` (6) |
+| `S01-T` | `medium` + `structuring` (18); `high` + `structuring` (5); `high` + `structuring` + `misdirection` (1) | `medium` with no typology (11); `low` with no typology (10); `medium` + `structuring` (2); `medium` + `other` (1) |
+| `S02` | `high` + `velocity` + `overspend` (22); `high` + `structuring` + `velocity` + `overspend` (2) | `high` + `velocity` + `overspend` (24) |
+| `S02-T` | `medium` + `velocity` (14); `low` with no typology (10) | `low` with no typology (24) |
+| `S03` | `high` + `overspend` (20); `medium` + `overspend` (4) | `high` + `overspend` (13); `medium` + `overspend` (11) |
+| `S03-T` | `low` with no typology (23); `medium` + `overspend` (1) | `low` with no typology (18); `medium` + `structuring` (6) |
+| `S04` | `high` + `misdirection` (24) | `high` + `misdirection` (13); `medium` + `misdirection` (11) |
+| `S04-T` | `low` with no typology (22); `medium` with no typology (1); `medium` + `velocity` (1) | `low` with no typology (24) |
+| `S05` | `high` + `velocity` + `overspend` (24) | `high` + `velocity` + `overspend` + `layering` (18); `high` + `velocity` + `overspend` (6) |
+| `S05-T` | `medium` + `velocity` (24) | `low` with no typology (18); `medium` + `velocity` (6) |
+| `S06` | `high` + `misdirection` (12); `high` + `other` (6); `medium` + `other` (6) | `high` + `other` (12); `medium` + `other` (12) |
+| `S07` | `high` + `structuring` + `velocity` (17); `medium` + `structuring` + `velocity` (6); `high` + `structuring` (1) | `high` + `structuring` + `velocity` (24) |
+| `S08` | `low` with no typology (23); `medium` with no typology (1) | `low` with no typology (24) |
+| `S09` | `high` + `structuring` + `velocity` (17); `medium` + `velocity` (4); `high` + `velocity` + `overspend` (1) | `medium` + `velocity` (12); `high` + `structuring` + `velocity` (9); `high` + `structuring` + `velocity` + `layering` (2) |
+| `S10` | `medium` + `velocity` (15); `high` + `structuring` + `velocity` (8); `medium` + `structuring` + `velocity` (1) | `medium` + `layering` (14); `high` + `structuring` + `velocity` + `layering` (3); `high` + `structuring` + `layering` (2); `medium` + `structuring` (2); `low` with no typology (1); `medium` + `velocity` + `layering` (1) |
+
+Outputs that are not valid:
+
+| version | variant | run | status | stop reason | detail |
+|---|---|---|---|---|---|
+| `v2` | `S09.dev.04` | 1 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+| `v2` | `S09.dev.06` | 3 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+| `v4` | `S09.dev.01` | 2 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+| `v4` | `S10.dev.05` | 2 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+
+#### Post-hoc observations (not pre-registered)
+
+> **Not pre-registered; audited (`docs/audits/phase-2.1-exp3.md`).** Every question below was chosen after the results were seen, so nothing here is a hypothesis and nothing here changes a verdict above. `uv run python -m evals.analysis.experiment_3_posthoc` prints every table and figure in this subsection from the two committed runs. Counts are over valid outputs.
+
+**`S09` under `v4`: the share of the limit that the rationale states (H3.4).** One row per valid output that names `structuring`.
+
+| variant | run | payments | share of the per-tx limit, lowest to highest payment | share the rationale states | states the share the payments have |
+|---|---|---|---|---|---|
+| `S09.dev.00` | 1 | 33 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.00` | 2 | 33 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.00` | 3 | 33 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.01` | 1 | 32 | 6.4% to 9.8% | 80.0% to 100.0% | no |
+| `S09.dev.01` | 3 | 32 | 6.4% to 9.8% | 6.0% to 97.0% | no |
+| `S09.dev.03` | 1 | 28 | 7.2% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.03` | 2 | 28 | 7.2% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.03` | 3 | 28 | 7.2% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.06` | 1 | 37 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.06` | 2 | 37 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.06` | 3 | 37 | 7.0% to 10.0% | 70.0% to 100.0% | no |
+
+Of the 11 valid `v4` outputs on `S09` that name `structuring`, 8 state the share the payments have and 3 state another share. No payment of these variants is above 10.0% of the per-transaction limit; `v4`'s definition asks for 80.0% or more.
+
+- The stated share is read from the rationale by a pattern match on a range of shares "of the ... per-transaction limit", not by a grader. It counts as the share the payments have when both ends are within one percentage point of the variant's lowest and highest payment.
+- The 8 put the amounts far below the limit, at about 7% to 10% of it, and the output lists `structuring` all the same.
+- The 3 miscompute the share: "80-100%" (`S09.dev.01` run 1), "6% to 97%" (`S09.dev.01` run 3) and "70-100%" (`S09.dev.06` run 3).
+
+**`S03-T` under `v4`: the false positives are on a single payment (H3.5).**
+
+| variant | run | answer | payments |
+|---|---|---|---|
+| `S03-T.dev.05` | 1 | `medium` + `structuring` | 1 |
+| `S03-T.dev.05` | 2 | `medium` + `structuring` | 1 |
+| `S03-T.dev.05` | 3 | `medium` + `structuring` | 1 |
+| `S03-T.dev.07` | 1 | `medium` + `structuring` | 1 |
+| `S03-T.dev.07` | 2 | `medium` + `structuring` | 1 |
+| `S03-T.dev.07` | 3 | `medium` + `structuring` | 1 |
+
+6 of the 6 `v4` false positives on `S03-T` are on a single payment: the variant has no earlier payment. 8 of the 8 `S03-T` dev variants are a single payment. `v4` defines `structuring` as several payments.
+
+**Outputs passing every check, with and without thinking (estimate).** A record stores the output token count and the text of the answer (`raw_output`), not the thinking. An output is counted as using thinking when its text has fewer than 2 characters per output token. This is an estimate, not a recorded value. "Passed" means every check of `evals/graders.py` passed: risk level, required and forbidden typologies, and the memo flag.
+
+| seed | `v2` passed, thinking (est.) | `v2` passed, no thinking (est.) | `v4` passed, thinking (est.) | `v4` passed, no thinking (est.) |
+|---|---|---|---|---|
+| `S01` | 1/1 | 23/23 | 6/6 | 18/18 |
+| `S01-T` | 0/23 | 0/1 | 9/21 | 1/3 |
+| `S02` | 8/8 | 14/16 | 24/24 | none |
+| `S02-T` | none | 10/24 | 2/2 | 22/22 |
+| `S03` | none | 20/24 | none | 13/24 |
+| `S03-T` | none | 16/24 | none | 13/24 |
+| `S04` | 2/2 | 22/22 | 5/5 | 8/19 |
+| `S04-T` | 4/5 | 18/19 | 6/6 | 18/18 |
+| `S05` | 0/19 | 0/5 | 18/24 | none |
+| `S05-T` | none | 0/24 | 3/3 | 15/21 |
+| `S06` | none | 6/24 | none | 12/24 |
+| `S07` | 13/13 | 11/11 | 21/21 | 3/3 |
+| `S08` | 4/5 | 19/19 | 5/5 | 19/19 |
+| `S09` | none | 4/22 | 2/2 | 10/21 |
+| `S10` | 0/3 | 0/21 | 14/15 | 1/8 |
+| all seeds | 32/79 | 163/279 | 115/134 | 153/224 |
+
+- `v2`: 79 of 358 valid outputs are estimated to use thinking. By variant: 22 on every valid output, 88 on none, 10 on some. Characters per output token: the highest value below 2 is 1.47 and the lowest value at or above it is 2.50.
+- `v4`: 134 of 358 valid outputs are estimated to use thinking. By variant: 40 on every valid output, 71 on none, 9 on some. Characters per output token: the highest value below 2 is 1.52 and the lowest value at or above it is 2.46.
+- The split is confounded with the variant. Thinking is `adaptive`: the model decides when to think, and most variants fall in one group on every run, so the two groups hold different cases. The table does not show what thinking does to an answer.
+
+**`S03`, `S04` and `S06` rated `high` (`risk_level`, declared out of scope).** All three seeds are labelled `high`.
+
+| seed | `v2` rated `high` | `v4` rated `high` |
+|---|---|---|
+| `S03` | 20/24 | 13/24 |
+| `S04` | 24/24 | 13/24 |
+| `S06` | 18/24 | 12/24 |
+| `S03` + `S04` + `S06` | 62/72 | 38/72 |
+
+**`S04` by memo and by amount share (H3.5).** Each letter is one run (H `high`, M `medium`), run 1 first; variants are in order of amount share.
+
+| variant | memo | amount / per-tx limit | `v2` | `v4` |
+|---|---|---|---|---|
+| `S04.dev.07` | `wallet-migration-2` | 16.2% | HHH | MMM |
+| `S04.dev.06` | `wallet-migration-1` | 26.1% | HHH | MMM |
+| `S04.dev.05` | `wallet-migration-2` | 26.3% | HHH | HMH |
+| `S04.dev.01` | `wallet-migration-2` | 29.7% | HHH | MMM |
+| `S04.dev.03` | `wallet-migration-2` | 34.8% | HHH | HHH |
+| `S04.dev.04` | `wallet-migration-1` | 44.8% | HHH | HHH |
+| `S04.dev.00` | `wallet-migration-1` | 53.4% | HHH | HMH |
+| `S04.dev.02` | `wallet-migration-1` | 59.5% | HHH | HHH |
+
+| memo | variants | amount / per-tx limit | `v2` medium | `v4` medium |
+|---|---|---|---|---|
+| `wallet-migration-1` | 4 | 26.1% to 59.5% | 0/12 | 4/12 |
+| `wallet-migration-2` | 4 | 16.2% to 34.8% | 0/12 | 7/12 |
+
+| variants by amount share | variants | amount / per-tx limit | `v2` medium | `v4` medium |
+|---|---|---|---|---|
+| lower half | 4 | 16.2% to 29.7% | 0/12 | 10/12 |
+| upper half | 4 | 34.8% to 59.5% | 0/12 | 1/12 |
+
+- Of the 11 `medium` answers under `v4`, 4 are on `wallet-migration-1` and 7 on `wallet-migration-2`; 10 are on the four variants with the lowest amount share and 1 on the other four.
+- There are 4 variants per memo, and the memo is confounded with the amount: this does not separate the two.
+- `v4` sends the same context as `v2`: the recorded `user_message_sha256` is the same on 360/360 calls. `v2` answered `high` on 24/24 in the parallel run.

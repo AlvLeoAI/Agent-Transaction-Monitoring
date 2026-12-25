@@ -16,6 +16,7 @@ from evals import graders
 from evals.graders import CaseGrade, GroupMetrics
 from evals.records import (
     CONFIG_FILENAME,
+    DEPENDENCY_DISTRIBUTIONS,
     REPORT_FILENAME,
     RunConfig,
     RunOutcome,
@@ -146,6 +147,16 @@ def build_report(
                     f"`{config.hypotheses.commit}` "
                     f"(committed {config.hypotheses.committed_at.isoformat()})",
                 ],
+                # Runs recorded before the runner wrote the installed versions (Experiments
+                # 1 and 2) have none, and their reports keep rebuilding byte for byte.
+                *(
+                    [
+                        [f"{name} version", getattr(config.dependencies, field)]
+                        for field, name in DEPENDENCY_DISTRIBUTIONS.items()
+                    ]
+                    if config.dependencies is not None
+                    else []
+                ),
             ],
         )
     )

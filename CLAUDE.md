@@ -25,11 +25,28 @@ top-level `evals/` package, which is not shipped in the wheel. Experiment 1 (v1 
 run and its results are audited (`docs/eval/experiment-hypotheses.md`,
 `docs/audits/phase-2a.md`, `docs/audits/phase-2a-reaudit.md`).
 
-Phase 2.1 work, in this order:
-1. Experiment 2: the ablation with `system_v3.md` (v1 plus the channel-separation clause, no
-   context), pre-registered in `docs/eval/experiment-hypotheses.md`.
-2. Prompt v4 with revised typology definitions.
-3. The S01-T relabel and a clean structuring negative control. The owner writes the labels.
+Experiment 2, the ablation with `system_v3.md` (v1 plus the channel-separation clause, no
+context), is done and audited (AlvLeoAI/Agent-Transaction-Monitoring#18,
+`docs/audits/phase-2.1.md`, `docs/audits/phase-2.1-reaudit.md`).
+
+Experiment 3 (2026-12-25), `v2` and `v4` side by side on the same dependency versions, is
+done and audited (AlvLeoAI/Agent-Transaction-Monitoring#25,
+`docs/audits/phase-2.1-exp3.md`). `v4` (`system_v4.md`) is `v2` plus revised typology
+definitions only. H3.1, H3.2 and H3.3 supported; H3.4 and H3.5 refuted. `v4` is not adopted.
+`python -m evals.analysis.experiment_3 <v2 run> <v4 run>` reproduces every table, and
+`python -m evals.analysis.experiment_3_posthoc` the post-hoc observations, which were not
+pre-registered.
+
+Phase 2.1 work:
+- Experiment 4. The owner provides its section of `docs/eval/experiment-hypotheses.md`.
+- The S01-T relabel and a clean structuring negative control. The owner writes the labels.
+
+Risk-level wording is deferred to `v5`. The owner provides the wording and the hypotheses:
+do not write `system_v5.md` before then.
+
+Dependencies stay frozen until Experiment 4 has run: merge or rebase no dependency PR before
+then. AlvLeoAI/Agent-Transaction-Monitoring#24 (anthropic 2.21.0) stays on hold. It would
+not help Experiment 4: the SDK first lists `claude-sonnet-5-6` in 2.24.0.
 
 Phase 2b (a model grader for rationale groundedness) is not built. Do not add any agent
 framework.

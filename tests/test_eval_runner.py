@@ -5,13 +5,19 @@ temporary directory.
 """
 
 import contextlib
+import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import anthropic
+import pydantic
+import pydantic_core
+import pydantic_settings
 import pytest
 from anthropic.types import Message
+from pydantic import ValidationError
 
 from agent_transaction_monitoring.assessment import ModelAssessment
 from agent_transaction_monitoring.domain import AssessmentContext, Transaction
@@ -22,7 +28,14 @@ from agent_transaction_monitoring.settings import Settings
 from evals import run as runner
 from evals.generators import Split, build_dataset
 from evals.hypotheses import DEFAULT_HYPOTHESES, HypothesesError, HypothesesRef
-from evals.records import CONFIG_FILENAME, REPORT_FILENAME, RunSummary, read_records
+from evals.records import (
+    CONFIG_FILENAME,
+    REPORT_FILENAME,
+    DependencyVersions,
+    RunSummary,
+    installed_dependencies,
+    read_records,
+)
 from evals.report import report_for_directory
 from evals.run import call_inputs, estimate, main
 from evals.seeds import load_seeds
@@ -72,6 +85,7 @@ def run_main(
     factory: Any = None,
     hypotheses: Any = None,
     experiment: str | None = "1",
+    dependencies: Any = None,
 ) -> int:
     named = ["--experiment", experiment] if experiment is not None else []
     argv = ["--output-dir", str(tmp_path / "runs"), *named, *args]
@@ -80,6 +94,7 @@ def run_main(
         client_factory=factory or refuse_to_build,
         clock=fixed_clock,
         hypotheses=hypotheses or committed_hypotheses,
+        dependencies=dependencies or installed_dependencies,
     )
 
 
@@ -161,6 +176,8 @@ def test_experiment_1_keeps_its_recorded_citation(name: str) -> None:
     report = (directory / REPORT_FILENAME).read_text(encoding="utf-8")
     assert report_for_directory(directory) == report
     assert "| experiment |" not in report
+    assert summary.config.dependencies is None  # recorded before the runner wrote them
+    assert "| anthropic version |" not in report
 
 
 EXPERIMENT_2_RUN = "20261210T135815Z-v3-dev"
@@ -183,6 +200,113 @@ def test_experiment_2_keeps_its_recorded_citation_and_report() -> None:
     report = (directory / REPORT_FILENAME).read_text(encoding="utf-8")
     assert report_for_directory(directory) == report
     assert "| experiment | 2 |" in report
+    assert summary.config.dependencies is None  # recorded before the runner wrote them
+    assert "| anthropic version |" not in report
+
+
+EXPERIMENT_3_RUNS = {"v2": "20261225T163105Z-v2-dev", "v4": "20261225T163105Z-v4-dev"}
+
+
+@pytest.mark.parametrize(("version", "name"), EXPERIMENT_3_RUNS.items())
+def test_experiment_3_keeps_its_recorded_citation_versions_and_report(
+    version: str, name: str
+) -> None:
+    # Cites the pre-registration commit, used the prompt as it ships, recorded the installed
+    # versions the section states, completed every call and rebuilds the same report.
+    directory = runner.DEFAULT_OUTPUT_DIR / name
+    summary = RunSummary.model_validate_json((directory / CONFIG_FILENAME).read_bytes())
+    experiment_1 = RunSummary.model_validate_json(
+        (runner.DEFAULT_OUTPUT_DIR / EXPERIMENT_1_RUNS[0] / CONFIG_FILENAME).read_bytes()
+    )
+    config = summary.config
+    assert config.hypotheses.experiment == "3"
+    assert config.hypotheses.commit == "dab2a0c00828c80262ae017ee7b376d7f915495c"
+    assert config.prompt_version == version
+    assert config.prompt_sha256 == load_classifier_prompt(Settings().prompts_dir, version).sha256
+    assert config.dataset_sha256 == experiment_1.config.dataset_sha256
+    assert config.dependencies == DependencyVersions(
+        anthropic="2.16.0", pydantic="2.14.4", pydantic_core="2.50.5", pydantic_settings="2.16.4"
+    )
+    assert summary.outcome.completed_calls == config.planned_calls == 360
+    assert summary.outcome.stopped_early is None
+    report = (directory / REPORT_FILENAME).read_text(encoding="utf-8")
+    assert report_for_directory(directory) == report
+    assert "| experiment | 3 |" in report
+    assert "| anthropic version | 2.16.0 |" in report
+    assert "| pydantic-core version | 2.50.5 |" in report
+
+
+# --- Installed dependency versions --------------------------------------------------------
+
+PINNED = DependencyVersions(
+    anthropic="9.1.0", pydantic="9.2.0", pydantic_core="9.3.0", pydantic_settings="9.4.0"
+)
+PINNED_TEXT = "anthropic 9.1.0, pydantic 9.2.0, pydantic-core 9.3.0, pydantic-settings 9.4.0"
+
+
+def test_installed_dependencies_are_the_versions_the_process_imports() -> None:
+    assert installed_dependencies() == DependencyVersions(
+        anthropic=anthropic.__version__,
+        pydantic=pydantic.VERSION,
+        pydantic_core=pydantic_core.__version__,
+        pydantic_settings=pydantic_settings.__version__,
+    )
+
+
+def test_the_plan_shows_the_installed_versions_before_any_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_main(tmp_path, "--prompt", "v2", dependencies=lambda: PINNED) == 2
+    assert f"installed: {PINNED_TEXT}\n" in capsys.readouterr().out
+    assert not (tmp_path / "runs").exists()
+
+
+def test_a_run_records_the_installed_versions_in_its_config_and_report(tmp_path: Path) -> None:
+    code = run_main(
+        tmp_path, "--prompt", "v2", "--split", "holdout", "--confirm",
+        factory=ClientFactory(), dependencies=lambda: PINNED,
+    )  # fmt: skip
+    assert code == 0
+    out = run_dir(tmp_path)
+    raw = json.loads((out / CONFIG_FILENAME).read_text(encoding="utf-8"))
+    assert raw["config"]["dependencies"] == {
+        "anthropic": "9.1.0",
+        "pydantic": "9.2.0",
+        "pydantic_core": "9.3.0",
+        "pydantic_settings": "9.4.0",
+    }
+    report = (out / REPORT_FILENAME).read_text(encoding="utf-8")
+    header = report.split("## ", 2)[1]
+    assert header.endswith(
+        "| anthropic version | 9.1.0 |\n"
+        "| pydantic version | 9.2.0 |\n"
+        "| pydantic-core version | 9.3.0 |\n"
+        "| pydantic-settings version | 9.4.0 |\n\n"
+    )
+    assert report_for_directory(out) == report
+
+
+def test_without_an_override_a_run_records_what_is_installed(tmp_path: Path) -> None:
+    run_main(tmp_path, "--prompt", "v2", "--split", "holdout", "--confirm", factory=ClientFactory())
+    summary = RunSummary.model_validate_json((run_dir(tmp_path) / CONFIG_FILENAME).read_bytes())
+    assert summary.config.dependencies == installed_dependencies()
+
+
+@pytest.mark.parametrize(
+    "update",
+    [{"anthropic": ""}, {"pydantic": "2.14.4 "}, {"pydantic_core": None}, {"uvicorn": "1.0"}],
+)
+def test_dependency_versions_must_be_four_non_empty_tokens(update: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        DependencyVersions.model_validate({**PINNED.model_dump(), **update})
+
+
+@pytest.mark.parametrize("name", [*EXPERIMENT_1_RUNS, EXPERIMENT_2_RUN])
+def test_committed_runs_keep_their_config_without_dependency_versions(name: str) -> None:
+    # Their config.json is evidence: it is read as recorded, never rewritten with the field.
+    config = runner.DEFAULT_OUTPUT_DIR / name / CONFIG_FILENAME
+    assert "dependencies" not in json.loads(config.read_text(encoding="utf-8"))["config"]
+    assert RunSummary.model_validate_json(config.read_bytes()).config.dependencies is None
 
 
 def test_the_holdout_split_has_60_variants(

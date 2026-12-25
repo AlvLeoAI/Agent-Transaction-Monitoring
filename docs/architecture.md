@@ -230,7 +230,7 @@ together with redaction (threat model T3).
 ### Prompt versioning
 
 System prompts live in `src/agent_transaction_monitoring/prompts/classifier/` (`system_v1.md`,
-`system_v2.md`, `system_v3.md`), inside the package, so they ship in the wheel and the default `ATM_PROMPTS_DIR` works from a
+`system_v2.md`, `system_v3.md`, `system_v4.md`), inside the package, so they ship in the wheel and the default `ATM_PROMPTS_DIR` works from a
 checkout and from an installed package alike. `manifest.json` in the same directory maps
 each version to its file and SHA-256. `ATM_PROMPT_VERSION` selects the version; the default
 stays `v1`, so production behaviour does not change until an eval supports the switch. The loader refuses a file whose hash does not match,
@@ -240,6 +240,11 @@ installs it in a clean environment and loads the prompt from it.
 taken byte for byte from `system_v2.md`: the channel-separation clause is added, and the
 paragraph on treating tag contents as evidence is replaced by `system_v2.md`'s, which drops
 the memo-steering example. It sends the v1 user message (no context blocks).
+`system_v4.md` exists for Experiment 3. It is `system_v2.md` with only the six bullets of
+the `typologies` list replaced, word for word, by the definitions pre-registered in
+`docs/eval/experiment-hypotheses.md` (Experiment 3, "Definitions under test"); a test
+rebuilds it from `system_v2.md` and that section and requires an exact match. It sends the
+v2 user message (with the context blocks).
 
 ## Evals (Phase 2a)
 
@@ -314,8 +319,12 @@ The runner prints the number of calls and an estimated cost, and calls the API o
 stops before a call whose worst-case cost could cross the cap and keeps every record written
 so far. Each run writes one JSONL file per run number, a `config.json` and a `report.md` to
 a timestamped directory under `evals/runs/`, which git ignores (Experiment 1's two run
-directories and Experiment 2's one are committed). The configuration file is
+directories, Experiment 2's one and Experiment 3's two are committed). The configuration file is
 written before the first call, so an interrupted run still records what it was.
+The plan, `config.json` and the report header also give the installed versions of
+`anthropic`, `pydantic`, `pydantic-core` and `pydantic-settings`, read from the
+distributions' metadata. The field is optional: Experiments 1 and 2 were recorded before
+it existed, and their files are kept as recorded.
 `python -m evals.report <run directory>` rebuilds the report offline from those files. The
 runner is never run in CI, and live runs need the owner's explicit approval.
 
@@ -346,6 +355,19 @@ and a test compares them.
 `evals/analysis/` holds scripts that reproduce figures a document quotes from committed
 runs, with no API call. `python -m evals.analysis.s04_memo` prints the `S04` breakdown by
 memo in Experiment 2's Results; a test checks that the document's tables are its output.
+`python -m evals.analysis.experiment_3 <v2 run> <v4 run>` applies Experiment 3's counting
+rule to two run directories: it prints the valid outputs per seed, the control check against
+Experiment 1's `v2` run, every H3.1 to H3.5 bar with its count, and each verdict. Its bars
+and reference values are transcribed from the section; tests check them against the
+section's text, and Experiment 1's `v2` run must reproduce every reference value. A test
+checks that the tables in Experiment 3's Results are its output for the two committed runs.
+`python -m evals.analysis.experiment_3_posthoc` prints the post-hoc observations in
+Experiment 3's Results, which were not pre-registered: the share of the limit that `v4`'s
+`S09` rationales state, the payments behind its `S03-T` false positives, pass counts with
+and without thinking, the `high` ratings on `S03`, `S04` and `S06`, and `S04` by memo and
+amount. Thinking is not recorded, so that split is an estimate from the text length per
+output token, and it is confounded with the variant. A test checks that the subsection
+quotes the script's output.
 
 ### Offline tests
 

@@ -10,5 +10,9 @@
   "v3": {
     "file": "system_v3.md",
     "sha256": "8dc324db601924c324ec56bac905634175ee69ab0d2e2e212f16f52d6249bc2c"
+  },
+  "v4": {
+    "file": "system_v4.md",
+    "sha256": "9d1fef44a741647a609ae5677950ef8b79e3dde5c9f726f541a39063e76ac064"
   }
 }
