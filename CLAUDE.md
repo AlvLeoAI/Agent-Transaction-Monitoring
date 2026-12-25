@@ -71,6 +71,8 @@ Model-call rules (see `docs/architecture.md`):
 - Default model `claude-haiku-5-5`. Send no `temperature`/`top_p`/`top_k` (rejected by the
   model and absent from SDK 2.x) and no assistant prefill.
 - Only `end_turn` + schema-valid output is `valid`; every other outcome is stored, never used.
+- Thinking blocks are counted (`thinking_block_count`), never read: no thinking text,
+  signature or redacted data is stored or logged.
 - Prompts are versioned and ship inside the package, in
   `src/agent_transaction_monitoring/prompts/classifier/`. Changing a prompt means adding
   `system_vN.md` and a manifest entry, never changing an existing hash.
