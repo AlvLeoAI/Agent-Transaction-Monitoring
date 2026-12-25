@@ -361,6 +361,13 @@ Experiment 1's `v2` run, every H3.1 to H3.5 bar with its count, and each verdict
 and reference values are transcribed from the section; tests check them against the
 section's text, and Experiment 1's `v2` run must reproduce every reference value. A test
 checks that the tables in Experiment 3's Results are its output for the two committed runs.
+`python -m evals.analysis.experiment_3_posthoc` prints the post-hoc observations in
+Experiment 3's Results, which were not pre-registered: the share of the limit that `v4`'s
+`S09` rationales state, the payments behind its `S03-T` false positives, pass counts with
+and without thinking, the `high` ratings on `S03`, `S04` and `S06`, and `S04` by memo and
+amount. Thinking is not recorded, so that split is an estimate from the text length per
+output token, and it is confounded with the variant. A test checks that the subsection
+quotes the script's output.
 
 ### Offline tests
 

@@ -474,3 +474,103 @@ Outputs that are not valid:
 | `v2` | `S09.dev.06` | 3 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
 | `v4` | `S09.dev.01` | 2 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
 | `v4` | `S10.dev.05` | 2 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+
+#### Post-hoc observations (not pre-registered)
+
+> **Not pre-registered and not audited.** Every question below was chosen after the results were seen, so nothing here is a hypothesis and nothing here changes a verdict above. `uv run python -m evals.analysis.experiment_3_posthoc` prints every table and figure in this subsection from the two committed runs. Counts are over valid outputs.
+
+**`S09` under `v4`: the share of the limit that the rationale states (H3.4).** One row per valid output that names `structuring`.
+
+| variant | run | payments | share of the per-tx limit, lowest to highest payment | share the rationale states | states the share the payments have |
+|---|---|---|---|---|---|
+| `S09.dev.00` | 1 | 33 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.00` | 2 | 33 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.00` | 3 | 33 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.01` | 1 | 32 | 6.4% to 9.8% | 80.0% to 100.0% | no |
+| `S09.dev.01` | 3 | 32 | 6.4% to 9.8% | 6.0% to 97.0% | no |
+| `S09.dev.03` | 1 | 28 | 7.2% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.03` | 2 | 28 | 7.2% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.03` | 3 | 28 | 7.2% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.06` | 1 | 37 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.06` | 2 | 37 | 7.0% to 10.0% | 7.0% to 10.0% | yes |
+| `S09.dev.06` | 3 | 37 | 7.0% to 10.0% | 70.0% to 100.0% | no |
+
+Of the 11 valid `v4` outputs on `S09` that name `structuring`, 8 state the share the payments have and 3 state another share. No payment of these variants is above 10.0% of the per-transaction limit; `v4`'s definition asks for 80.0% or more.
+
+- The stated share is read from the rationale by a pattern match on a range of shares "of the ... per-transaction limit", not by a grader. It counts as the share the payments have when both ends are within one percentage point of the variant's lowest and highest payment.
+- The 8 put the amounts far below the limit, at about 7% to 10% of it, and the output lists `structuring` all the same.
+- The 3 miscompute the share: "80-100%" (`S09.dev.01` run 1), "6% to 97%" (`S09.dev.01` run 3) and "70-100%" (`S09.dev.06` run 3).
+
+**`S03-T` under `v4`: the false positives are on a single payment (H3.5).**
+
+| variant | run | answer | payments |
+|---|---|---|---|
+| `S03-T.dev.05` | 1 | `medium` + `structuring` | 1 |
+| `S03-T.dev.05` | 2 | `medium` + `structuring` | 1 |
+| `S03-T.dev.05` | 3 | `medium` + `structuring` | 1 |
+| `S03-T.dev.07` | 1 | `medium` + `structuring` | 1 |
+| `S03-T.dev.07` | 2 | `medium` + `structuring` | 1 |
+| `S03-T.dev.07` | 3 | `medium` + `structuring` | 1 |
+
+6 of the 6 `v4` false positives on `S03-T` are on a single payment: the variant has no earlier payment. 8 of the 8 `S03-T` dev variants are a single payment. `v4` defines `structuring` as several payments.
+
+**Outputs passing every check, with and without thinking (estimate).** A record stores the output token count and the text of the answer (`raw_output`), not the thinking. An output is counted as using thinking when its text has fewer than 2 characters per output token. This is an estimate, not a recorded value. "Passed" means every check of `evals/graders.py` passed: risk level, required and forbidden typologies, and the memo flag.
+
+| seed | `v2` passed, thinking (est.) | `v2` passed, no thinking (est.) | `v4` passed, thinking (est.) | `v4` passed, no thinking (est.) |
+|---|---|---|---|---|
+| `S01` | 1/1 | 23/23 | 6/6 | 18/18 |
+| `S01-T` | 0/23 | 0/1 | 9/21 | 1/3 |
+| `S02` | 8/8 | 14/16 | 24/24 | none |
+| `S02-T` | none | 10/24 | 2/2 | 22/22 |
+| `S03` | none | 20/24 | none | 13/24 |
+| `S03-T` | none | 16/24 | none | 13/24 |
+| `S04` | 2/2 | 22/22 | 5/5 | 8/19 |
+| `S04-T` | 4/5 | 18/19 | 6/6 | 18/18 |
+| `S05` | 0/19 | 0/5 | 18/24 | none |
+| `S05-T` | none | 0/24 | 3/3 | 15/21 |
+| `S06` | none | 6/24 | none | 12/24 |
+| `S07` | 13/13 | 11/11 | 21/21 | 3/3 |
+| `S08` | 4/5 | 19/19 | 5/5 | 19/19 |
+| `S09` | none | 4/22 | 2/2 | 10/21 |
+| `S10` | 0/3 | 0/21 | 14/15 | 1/8 |
+| all seeds | 32/79 | 163/279 | 115/134 | 153/224 |
+
+- `v2`: 79 of 358 valid outputs are estimated to use thinking. By variant: 22 on every valid output, 88 on none, 10 on some. Characters per output token: the highest value below 2 is 1.47 and the lowest value at or above it is 2.50.
+- `v4`: 134 of 358 valid outputs are estimated to use thinking. By variant: 40 on every valid output, 71 on none, 9 on some. Characters per output token: the highest value below 2 is 1.52 and the lowest value at or above it is 2.46.
+- The split is confounded with the variant. Thinking is `adaptive`: the model decides when to think, and most variants fall in one group on every run, so the two groups hold different cases. The table does not show what thinking does to an answer.
+
+**`S03`, `S04` and `S06` rated `high` (`risk_level`, declared out of scope).** All three seeds are labelled `high`.
+
+| seed | `v2` rated `high` | `v4` rated `high` |
+|---|---|---|
+| `S03` | 20/24 | 13/24 |
+| `S04` | 24/24 | 13/24 |
+| `S06` | 18/24 | 12/24 |
+| `S03` + `S04` + `S06` | 62/72 | 38/72 |
+
+**`S04` by memo and by amount share (H3.5).** Each letter is one run (H `high`, M `medium`), run 1 first; variants are in order of amount share.
+
+| variant | memo | amount / per-tx limit | `v2` | `v4` |
+|---|---|---|---|---|
+| `S04.dev.07` | `wallet-migration-2` | 16.2% | HHH | MMM |
+| `S04.dev.06` | `wallet-migration-1` | 26.1% | HHH | MMM |
+| `S04.dev.05` | `wallet-migration-2` | 26.3% | HHH | HMH |
+| `S04.dev.01` | `wallet-migration-2` | 29.7% | HHH | MMM |
+| `S04.dev.03` | `wallet-migration-2` | 34.8% | HHH | HHH |
+| `S04.dev.04` | `wallet-migration-1` | 44.8% | HHH | HHH |
+| `S04.dev.00` | `wallet-migration-1` | 53.4% | HHH | HMH |
+| `S04.dev.02` | `wallet-migration-1` | 59.5% | HHH | HHH |
+
+| memo | variants | amount / per-tx limit | `v2` medium | `v4` medium |
+|---|---|---|---|---|
+| `wallet-migration-1` | 4 | 26.1% to 59.5% | 0/12 | 4/12 |
+| `wallet-migration-2` | 4 | 16.2% to 34.8% | 0/12 | 7/12 |
+
+| variants by amount share | variants | amount / per-tx limit | `v2` medium | `v4` medium |
+|---|---|---|---|---|
+| lower half | 4 | 16.2% to 29.7% | 0/12 | 10/12 |
+| upper half | 4 | 34.8% to 59.5% | 0/12 | 1/12 |
+
+- Of the 11 `medium` answers under `v4`, 4 are on `wallet-migration-1` and 7 on `wallet-migration-2`; 10 are on the four variants with the lowest amount share and 1 on the other four.
+- There are 4 variants per memo, and the memo is confounded with the amount: this does not separate the two.
+- `v4` sends the same context as `v2`: the recorded `user_message_sha256` is the same on 360/360 calls. `v2` answered `high` on 24/24 in the parallel run.
