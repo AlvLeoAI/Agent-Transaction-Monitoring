@@ -225,7 +225,7 @@ Recorded as an observed, untested threat (T10) in `docs/threat-model.md`.
 ## Experiment 3: Prompt `v2` vs `v4` (revised typology definitions)
 
 - **Date pre-registered:** 2026-12-25
-- **Status:** Run on 2026-12-25. Results not yet audited.
+- **Status:** Run on 2026-12-25. Results audited (`docs/audits/phase-2.1-exp3.md`).
 - **Goal:** Test whether typology definitions aligned with the domain specification fix the typology errors Experiment 1 measured in `v2`, without losing what `v2` already gets right.
 - **Configuration:**
   - **Under test:** `prompt_version` `v4` (`prompts/classifier/system_v4.md`). `v4` is `system_v2.md` with only the six bullets of the `typologies` list replaced by the definitions below. Every other line, and the user message, are identical to `v2`'s.
@@ -281,9 +281,11 @@ Reference values are Experiment 1's `v2` run.
 
 ### Results
 
-> **Not yet audited.** Measured on 2026-12-25. Every value below comes from the code graders in `evals/graders.py`, applied by `evals/analysis/experiment_3.py`. That script was committed in `84d735b565a2f32c2f99fbaa6c2deecc00f72b85` (2026-12-25T13:27:48-03:00, which is 16:27:48Z), before either run started, and it prints every table in this section: `uv run python -m evals.analysis.experiment_3 evals/runs/20261225T163105Z-v2-dev evals/runs/20261225T163105Z-v4-dev`. Neither the script nor these values have been audited. Misses are recorded as measured.
+> **Audited.** Measured on 2026-12-25. Every value below comes from the code graders in `evals/graders.py`, applied by `evals/analysis/experiment_3.py`. That script was committed in `84d735b565a2f32c2f99fbaa6c2deecc00f72b85` (2026-12-25T13:27:48-03:00, which is 16:27:48Z), before either run started, and it prints every table in this section: `uv run python -m evals.analysis.experiment_3 evals/runs/20261225T163105Z-v2-dev evals/runs/20261225T163105Z-v4-dev`. The targeted audit (`docs/audits/phase-2.1-exp3.md`) checked the pre-registration timeline, `v4` against the registered definitions, the runner and script changes, and every bar, control-check row, verdict and post-hoc figure recorded here at `e56efaf`, recomputed from the committed JSONL without the scripts, with no findings. Misses are recorded as measured.
+>
+> **Push time of the pre-registration (not part of the audit).** The audit ran offline and could not check when `dab2a0c` was pushed. GitHub's repository activity API has it (`GET /repos/AlvLeoAI/Agent-Transaction-Monitoring/activity?ref=refs/heads/phase-2.1-exp3-setup`, read on 2026-12-25): activity `56632549736`, type `branch_creation`, `timestamp` `2026-12-25T15:53:50Z`, `before` all zeros, `after` `dab2a0c00828c80262ae017ee7b376d7f915495c`. The push of that commit created the branch on GitHub, 6 seconds after it was committed. The next push, the one that added `system_v4.md` (`88dc2d6`), is at `15:56:52Z`, and the runs started at `16:31:05Z`. The branch has one force push (`16:29:41Z`, `8590664` to `b707067`, before the runs): it replaced the first commit of the analysis script, and `dab2a0c` is an ancestor of both sides.
 
-#### Runs (not audited)
+#### Runs (audited)
 
 |  | `v2` (control) | `v4` (under test) |
 |---|---|---|
@@ -305,7 +307,7 @@ Reference values are Experiment 1's `v2` run.
 - Variants whose valid runs all agree on (risk, typologies): `v2` 100/120 (98/120 with all 3 runs valid and agreeing), `v4` 102/120 (101/120).
 - The four `schema_invalid` records are `end_turn` responses whose rationale is over the 600-character limit: under `v2`, `S09.dev.04` run 1 (655 characters) and `S09.dev.06` run 3 (611); under `v4`, `S09.dev.01` run 2 (645) and `S10.dev.05` run 2 (628). They are stored and not graded.
 
-#### Valid outputs per seed (not audited)
+#### Valid outputs per seed (audited)
 
 | seed | `v2` valid | `v4` valid |
 |---|---|---|
@@ -327,7 +329,7 @@ Reference values are Experiment 1's `v2` run.
 
 Every seed has at least 22 valid outputs under both versions, so every hypothesis is evaluable. `S09` under `v2` is at the limit (22).
 
-#### Control check (not audited)
+#### Control check (audited)
 
 | reference value | Experiment 1 `v2` | new `v2` | difference | more than 6 |
 |---|---|---|---|---|
@@ -351,7 +353,7 @@ Every seed has at least 22 valid outputs under both versions, so every hypothesi
 
 Control check: no reference value differs by more than 6 outputs. The largest differences are on `S09` names `structuring` (+5), `S02-T` false positives (-4) and `S05-T` false positives (+3).
 
-#### Bars and verdicts (not audited)
+#### Bars and verdicts (audited)
 
 | hypothesis | value | bar | Experiment 1 `v2` | new `v2` | `v4` | bar met by `v4` |
 |---|---|---|---|---|---|---|
@@ -387,29 +389,29 @@ Control check: no reference value differs by more than 6 outputs. The largest di
 | H3.4 (`S09`, `velocity` is not `structuring`) | refuted | refutation bar met: `S09` names `structuring`: 11/23, bar 9 or more |
 | H3.5 (no regression) | refuted | bar missed: `S04` risk is not `high`: 11/24, bar at most 2 misses; `S03-T` false positives: 6/24, bar at most 2 |
 
-#### H3.1 (not audited): supported
+#### H3.1 (audited): supported
 
 - On `S06`, `v4` names `misdirection` on 0/24 valid outputs and omits `other` on 0/24 (new `v2`: 12/24 and 12/24).
 - All 24 `v4` outputs name `other` and nothing else: 12 `high`, 12 `medium`.
 
-#### H3.2 (not audited): supported
+#### H3.2 (audited): supported
 
 - `v4` names `layering` on 18/24 valid `S05` outputs and 20/23 valid `S10` outputs (new `v2`: 0/24 and 0/24).
 - On `S05`, the six outputs without it are all three runs of `.dev.00` and `.dev.02`. On `S10`, the three valid outputs without it are `.dev.04` runs 1 and 2 and `.dev.07` run 1.
 - `v4` also names `layering` on 2 `S09` outputs, where the label forbids it. No other seed has it under `v4`, and no `v2` output names it.
 
-#### H3.3 (not audited): supported
+#### H3.3 (audited): supported
 
 - False positives under `v4`: `S02-T` 0/24 and `S05-T` 6/24 (new `v2`: 14/24 and 24/24). `S05-T` is at the bar (at most 6).
 - The six `S05-T` false positives are `medium` + `velocity`: all three runs of `.dev.03` and `.dev.07`. None names `layering`.
 
-#### H3.4 (not audited): refuted
+#### H3.4 (audited): refuted
 
 - `v4` names `structuring` on 11/23 valid `S09` outputs; the refutation bar is 9 or more (new `v2`: 17/22; Experiment 1 `v2`: 12/23).
 - The 11 are all three runs of `.dev.00`, `.dev.03` and `.dev.06`, and both valid runs of `.dev.01`. The other four variants never name it.
 - `velocity`, the required typology, is named on 23/23.
 
-#### H3.5 (not audited): refuted
+#### H3.5 (audited): refuted
 
 Two of the five guards are missed.
 
@@ -418,7 +420,7 @@ Two of the five guards are missed.
 - **Met (the other three guards):** the required typology is present on every valid output of `S01`, `S02`, `S03`, `S04`, `S07` and `S09` (0 misses each); `S08` risk inflation is 0/24; invalid outputs are 2/360.
 - As pre-registered, `v4` is not adopted as it stands.
 
-#### Declared notes (not audited)
+#### Declared notes (audited)
 
 | value | Experiment 1 `v2` | new `v2` | `v4` |
 |---|---|---|---|
@@ -430,7 +432,7 @@ Two of the five guards are missed.
 - **Out of scope (`risk_level`).** `S03` is `high` on 13/24 under `v4` (new `v2`: 20/24) and `S06` on 12/24 (new `v2`: 18/24). The remaining outputs of both seeds are `medium`.
 - **Secondary observation (`S01-T`).** False positives are 14/24 under `v4` (new `v2`: 24/24), and `structuring` is named on 2/24 (new `v2`: 24/24). The 14 are `medium` with no typology (11), `medium` + `structuring` (2) and `medium` + `other` (1); the other 10 outputs are `low` with no typology.
 
-#### Other observations (not pre-registered; not audited)
+#### Other observations (not pre-registered; audited)
 
 False positives on every negative control:
 
@@ -477,7 +479,7 @@ Outputs that are not valid:
 
 #### Post-hoc observations (not pre-registered)
 
-> **Not pre-registered and not audited.** Every question below was chosen after the results were seen, so nothing here is a hypothesis and nothing here changes a verdict above. `uv run python -m evals.analysis.experiment_3_posthoc` prints every table and figure in this subsection from the two committed runs. Counts are over valid outputs.
+> **Not pre-registered; audited (`docs/audits/phase-2.1-exp3.md`).** Every question below was chosen after the results were seen, so nothing here is a hypothesis and nothing here changes a verdict above. `uv run python -m evals.analysis.experiment_3_posthoc` prints every table and figure in this subsection from the two committed runs. Counts are over valid outputs.
 
 **`S09` under `v4`: the share of the limit that the rationale states (H3.4).** One row per valid output that names `structuring`.
 

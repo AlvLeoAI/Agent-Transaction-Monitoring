@@ -59,7 +59,7 @@ def test_the_subsection_quotes_the_scripts_tables_and_figures(p: posthoc.PostHoc
 
 def test_the_subsection_says_what_it_is() -> None:
     text = posthoc_subsection()
-    assert "Not pre-registered and not audited" in text
+    assert "Not pre-registered; audited (`docs/audits/phase-2.1-exp3.md`)" in text
     assert "uv run python -m evals.analysis.experiment_3_posthoc" in text
     assert "estimate" in text
     assert "confounded with the variant" in text

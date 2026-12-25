@@ -29,18 +29,17 @@ Experiment 2, the ablation with `system_v3.md` (v1 plus the channel-separation c
 context), is done and audited (AlvLeoAI/Agent-Transaction-Monitoring#18,
 `docs/audits/phase-2.1.md`, `docs/audits/phase-2.1-reaudit.md`).
 
-Experiment 3 ran on 2026-12-25: `v2` and `v4` side by side, on the same dependency versions.
-`v4` (`system_v4.md`) is `v2` plus revised typology definitions only. Its results are
-recorded in `docs/eval/experiment-hypotheses.md` and are not yet audited: H3.1, H3.2 and
-H3.3 supported; H3.4 and H3.5 refuted. `v4` is not adopted.
+Experiment 3 (2026-12-25), `v2` and `v4` side by side on the same dependency versions, is
+done and audited (AlvLeoAI/Agent-Transaction-Monitoring#25,
+`docs/audits/phase-2.1-exp3.md`). `v4` (`system_v4.md`) is `v2` plus revised typology
+definitions only. H3.1, H3.2 and H3.3 supported; H3.4 and H3.5 refuted. `v4` is not adopted.
 `python -m evals.analysis.experiment_3 <v2 run> <v4 run>` reproduces every table, and
 `python -m evals.analysis.experiment_3_posthoc` the post-hoc observations, which were not
-pre-registered. The work is in AlvLeoAI/Agent-Transaction-Monitoring#25.
+pre-registered.
 
-Phase 2.1 work, in this order:
-1. The Antigravity audit of AlvLeoAI/Agent-Transaction-Monitoring#25. Do not merge it before
-   the audit; the owner decides the merge.
-2. The S01-T relabel and a clean structuring negative control. The owner writes the labels.
+Phase 2.1 work:
+- Experiment 4. The owner provides its section of `docs/eval/experiment-hypotheses.md`.
+- The S01-T relabel and a clean structuring negative control. The owner writes the labels.
 
 Risk-level wording is deferred to `v5`. The owner provides the wording and the hypotheses:
 do not write `system_v5.md` before then.
