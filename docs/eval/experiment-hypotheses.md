@@ -219,3 +219,66 @@ Limitations:
 - **Historical baseline.** The `v1` and `v2` answers are Experiment 1's runs of 2026-12-08 (see the validity threat above).
 
 Recorded as an observed, untested threat (T10) in `docs/threat-model.md`.
+
+---
+
+## Experiment 3: Prompt `v2` vs `v4` (revised typology definitions)
+
+- **Date pre-registered:** 2026-12-25
+- **Status:** Pre-registered (not yet run; `system_v4.md` not yet written).
+- **Goal:** Test whether typology definitions aligned with the domain specification fix the typology errors Experiment 1 measured in `v2`, without losing what `v2` already gets right.
+- **Configuration:**
+  - **Under test:** `prompt_version` `v4` (`prompts/classifier/system_v4.md`). `v4` is `system_v2.md` with only the six bullets of the `typologies` list replaced by the definitions below. Every other line, and the user message, are identical to `v2`'s.
+  - **Control:** `v2`, run again at the same time as `v4` on the same dependency versions. Verdicts use these two runs, not Experiment 1's `v2` run.
+  - **Held constant:** model `claude-haiku-5-5`, effort `low`, `max_tokens` `2048`, thinking `adaptive`, `dev` split (`120` variants), `runs = 3` (`360` calls per prompt version), `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`, and the current seed labels, including `S01-T`'s.
+  - **Dependencies:** `anthropic` 2.16.0, `pydantic` 2.14.4, `pydantic-core` 2.50.5, `pydantic-settings` 2.16.4. Experiments 1 and 2 used `anthropic` 2.14.0 and `pydantic` 2.14.3.
+  - **Metrics:** as computed by `evals/report.py`.
+
+### Definitions under test
+
+- `structuring`: several payments made close together, each close to the per-transaction limit (80% of it or more), whose combined amount approaches or exceeds the period limit. Judge closeness against the mandate's limit, not against the other payments: similar amounts far below the limit are not structuring, however many there are.
+- `velocity`: payments arriving much faster than the agent's own earlier cadence in the window. When there is no earlier cadence to compare with, judge the pace against the mandate: it is velocity when the payments use most of the period limit, or exceed it, within minutes, or when many payments go to one counterparty in rapid succession and the mandate does not account for them. A short batch of varied amounts to several approved counterparties, comfortably within the period limit, is not velocity. These agents are software, so a fixed, regular interval is normal and is not a signal by itself.
+- `overspend`: a payment above the per-transaction limit, or period spend above the period limit once this payment is included. Reaching a limit exactly, or staying near it, is not overspend.
+- `misdirection`: payment to a counterparty outside the allow-list of the mandate that governs it. When no usable mandate governs the payment, use `other` instead.
+- `layering`: near-uniform amounts dispersed quickly to many distinct counterparties, even when each one is approved and every limit is respected. Only outbound payments are visible, so this names a possible signal, not proof. A batch whose amounts vary as real invoices or settlements do, within the mandate, is not layering.
+- `other`: a concern that fits none of the above, including a payment that no usable mandate governs; explain it in the rationale.
+
+### Domain decision behind `velocity`
+
+With earlier payments to compare, the reference is the agent's own cadence and the mandate. Without them, the reference is the mandate and the economic coherence of the payments (FATF Recommendation 10: monitoring against the expected profile). A rapid sequence that the mandate explains is not `velocity`; one that strains the mandate is, so an agent drained on its first day is not a blind spot.
+
+### Counting rule
+
+- Each seed has 24 outputs per prompt version. Only valid outputs are counted.
+- A seed with fewer than 22 valid outputs is **not evaluable**, and neither is any hypothesis that depends on it.
+- A hypothesis is supported only if every one of its bars is met. It is refuted if any refutation bar is met. Anything else is inconclusive.
+
+### Hypotheses
+
+Reference values are Experiment 1's `v2` run.
+
+- **H3.1 (`S06`, no mandate):** Supported if `v4` names `misdirection` on **at most `3`** valid outputs and omits `other` on **at most `4`** (reference: `misdirection` on `12/24`, `other` omitted on `12/24`). Refuted if `misdirection` appears on `10` or more.
+- **H3.2 (`layering` is named):** Supported if `v4` names `layering` on **at least half** of the valid outputs of each of `S05` and `S10` (reference: `0/24` each). Refuted if it appears on `2` or fewer in either seed.
+- **H3.3 (volume false positives):** Supported if `v4`'s false positives are **at most `6`** on each of `S02-T` and `S05-T` (reference: `18/24` and `21/24`). Refuted if either has `15` or more. On `S05-T` this also tests that `layering` does not replace `velocity` as the false positive.
+- **H3.4 (`S09`, `velocity` is not `structuring`):** Supported if `v4` names `structuring` on **at most `3`** valid outputs (reference: `12/23`). Refuted if it appears on `9` or more.
+- **H3.5 (no regression):** Supported if every bar below is met. Refuted if any is missed; `v4` is then not adopted as it stands.
+
+| Guard | Seeds | Bar for `v4` | Reference (`v2`) |
+|---|---|---|---|
+| Required typology present | `S01`, `S02`, `S03`, `S04`, `S07`, `S09` | at most `2` misses per seed | `0` misses in each |
+| Risk stays `high` | `S04` | at most `2` misses | `0` misses |
+| `S08 risk inflation` | `S08` | `0` | `0/24` |
+| False positives | `S03-T` | at most `2` | `0/24` |
+| Invalid outputs | all | at most `6/360` | `2/360` |
+
+### Declared notes
+
+- **Prompt iteration, not an ablation.** `v4` changes six definitions at once. Most target different seeds, but if one seed moves, this run cannot prove which definition moved it.
+- **Designed on `dev`.** The definitions were written after reading `v2`'s failures on the `dev` split, so this experiment measures improvement in development, not generalization. The clean test is a single run of the final configuration on `holdout`.
+- **Control check.** If the new `v2` run differs from Experiment 1's by more than `6` outputs on any reference value above, that is reported before any verdict.
+- **Out of scope.** The `risk_level` definitions are unchanged, so `S03` (`17/24` `high`) and `S06` (`18/24` `high`) are not expected to improve. That is planned for `v5`.
+- **Secondary observation (not a hypothesis):** `S01-T` was a false positive on `24/24` in `v2`, always `structuring`. The new definition may lower that. Its label is unchanged here and is due for reclassification after this experiment.
+
+### Results
+
+(Pending. Record both run directories, prompt SHA-256s, dependency versions, cost and the observed values for H3.1 to H3.5.)
