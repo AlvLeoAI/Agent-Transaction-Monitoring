@@ -230,7 +230,7 @@ together with redaction (threat model T3).
 ### Prompt versioning
 
 System prompts live in `src/agent_transaction_monitoring/prompts/classifier/` (`system_v1.md`,
-`system_v2.md`, `system_v3.md`), inside the package, so they ship in the wheel and the default `ATM_PROMPTS_DIR` works from a
+`system_v2.md`, `system_v3.md`, `system_v4.md`), inside the package, so they ship in the wheel and the default `ATM_PROMPTS_DIR` works from a
 checkout and from an installed package alike. `manifest.json` in the same directory maps
 each version to its file and SHA-256. `ATM_PROMPT_VERSION` selects the version; the default
 stays `v1`, so production behaviour does not change until an eval supports the switch. The loader refuses a file whose hash does not match,
@@ -240,6 +240,11 @@ installs it in a clean environment and loads the prompt from it.
 taken byte for byte from `system_v2.md`: the channel-separation clause is added, and the
 paragraph on treating tag contents as evidence is replaced by `system_v2.md`'s, which drops
 the memo-steering example. It sends the v1 user message (no context blocks).
+`system_v4.md` exists for Experiment 3. It is `system_v2.md` with only the six bullets of
+the `typologies` list replaced, word for word, by the definitions pre-registered in
+`docs/eval/experiment-hypotheses.md` (Experiment 3, "Definitions under test"); a test
+rebuilds it from `system_v2.md` and that section and requires an exact match. It sends the
+v2 user message (with the context blocks).
 
 ## Evals (Phase 2a)
 

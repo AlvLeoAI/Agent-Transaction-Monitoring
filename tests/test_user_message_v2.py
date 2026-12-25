@@ -1,6 +1,6 @@
 """Prompt v2's user message: block structure, truncation, empty mandate, escaping, no
-historical memo text; the user-message hash recorded for every prompt version; and v3
-sending v1's message."""
+historical memo text; the user-message hash recorded for every prompt version; v3
+sending v1's message; and v4 sending v2's."""
 
 import hashlib
 import xml.etree.ElementTree as ET
@@ -254,7 +254,7 @@ def v2_prompt(settings: Settings) -> Prompt:
     return load_classifier_prompt(settings.prompts_dir, "v2")
 
 
-@pytest.mark.parametrize("version", ["v1", "v2", "v3"])
+@pytest.mark.parametrize("version", ["v1", "v2", "v3", "v4"])
 @pytest.mark.parametrize(
     "result", [valid_message(), connection_error()], ids=["valid", "api_error"]
 )
@@ -279,7 +279,7 @@ def test_user_message_hash_is_recorded_for_every_version(
     )
     expected = (
         build_user_message_v2(current, FINDINGS, context)
-        if version == "v2"
+        if version in ("v2", "v4")
         else build_user_message(current, FINDINGS)
     )
     assert request.user_content == expected
@@ -353,3 +353,23 @@ def test_v3_sends_the_v1_message_and_ignores_the_context(
     assert requests["v3"].system != requests["v1"].system
     for block in ("mandate", "window_summary", "recent_transactions"):
         assert f"<{block}>" not in requests["v3"].user_content
+
+
+def test_v4_sends_the_v2_message_with_its_context(mandate: Mandate, settings: Settings) -> None:
+    """Experiment 3 changes only the system prompt: v4's user message is v2's, byte for byte."""
+    assert USER_MESSAGE_BUILDERS["v4"] is USER_MESSAGE_BUILDERS["v2"]
+    current, history = series(mandate, 3)
+    context = assessment_context(current, {mandate.mandate_id: mandate}, history)
+    requests = {}
+    for version in ("v2", "v4"):
+        client = FakeMessagesClient(valid_message())
+        prompt = load_classifier_prompt(settings.prompts_dir, version)
+        TransactionAssessor(client, settings, prompt, fixed_clock).assess(
+            current, FINDINGS, [], context
+        )
+        (requests[version],) = client.requests
+    assert requests["v4"].user_content == requests["v2"].user_content
+    assert requests["v4"].user_content == build_user_message_v2(current, FINDINGS, context)
+    assert requests["v4"].system != requests["v2"].system
+    for block in V2_BLOCKS:
+        assert f"<{block}>" in requests["v4"].user_content
