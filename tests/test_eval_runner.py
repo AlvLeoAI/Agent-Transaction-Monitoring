@@ -40,7 +40,7 @@ from evals.report import report_for_directory
 from evals.run import call_inputs, estimate, main
 from evals.seeds import load_seeds
 
-from support import FakeMessagesClient, fixed_clock, valid_message
+from support import VALID_OUTPUT, FakeMessagesClient, fixed_clock, make_message, valid_message
 
 SEED_LIST = load_seeds()
 SEEDS = {s.seed_id: s for s in SEED_LIST}
@@ -234,6 +234,41 @@ def test_experiment_3_keeps_its_recorded_citation_versions_and_report(
     assert "| experiment | 3 |" in report
     assert "| anthropic version | 2.16.0 |" in report
     assert "| pydantic-core version | 2.50.5 |" in report
+
+
+# --- Thinking block count ---------------------------------------------------------------------
+
+COMMITTED_RUNS = (*EXPERIMENT_1_RUNS, EXPERIMENT_2_RUN, *EXPERIMENT_3_RUNS.values())
+
+
+@pytest.mark.parametrize("name", COMMITTED_RUNS)
+def test_runs_recorded_before_the_thinking_block_count_load_and_rebuild(name: str) -> None:
+    # Experiments 1 to 3 predate the field: their JSONL does not have it, every record still
+    # loads, and the report rebuilds byte for byte.
+    directory = runner.DEFAULT_OUTPUT_DIR / name
+    paths = sorted(directory.glob("run-*.jsonl"))
+    assert len(paths) == 3
+    assert not any("thinking_block_count" in p.read_text(encoding="utf-8") for p in paths)
+    records = list(read_records(paths))
+    assert len(records) == 360
+    assert {r.assessment.thinking_block_count for r in records} == {None}
+    assert report_for_directory(directory) == (directory / REPORT_FILENAME).read_text(
+        encoding="utf-8"
+    )
+
+
+def test_a_new_run_records_the_thinking_block_count_of_every_response(tmp_path: Path) -> None:
+    factory = ClientFactory()
+    factory.client = FakeMessagesClient(make_message(json.dumps(VALID_OUTPUT), with_thinking=True))
+    code = run_main(tmp_path, "--prompt", "v2", "--split", "holdout", "--confirm", factory=factory)
+    assert code == 0
+    out = run_dir(tmp_path)
+    records = list(read_records([out / "run-1.jsonl"]))
+    assert records
+    assert {r.assessment.thinking_block_count for r in records} == {1}
+    line = json.loads((out / "run-1.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert line["assessment"]["thinking_block_count"] == 1
+    assert report_for_directory(out) == (out / REPORT_FILENAME).read_text(encoding="utf-8")
 
 
 # --- Installed dependency versions --------------------------------------------------------

@@ -161,6 +161,25 @@ def test_leading_thinking_block_is_skipped(run: Any) -> None:
     assert a.raw_output == json.dumps(VALID_OUTPUT)
 
 
+def test_thinking_blocks_are_counted_and_their_text_is_not_kept(run: Any) -> None:
+    with_thinking = run(make_message(json.dumps(VALID_OUTPUT), with_thinking=True))
+    without = run(make_message(json.dumps(VALID_OUTPUT)))
+    assert (with_thinking.thinking_block_count, without.thinking_block_count) == (1, 0)
+    # The count is recorded for every response, whatever its status.
+    assert run(make_message(None, with_thinking=True)).thinking_block_count == 1
+    assert run(make_message("{", stop_reason="max_tokens")).thinking_block_count == 0
+
+
+def test_an_api_error_has_no_thinking_block_count(run: Any) -> None:
+    assert run(status_error(529)).thinking_block_count is None
+
+
+def test_a_record_made_before_the_count_existed_still_loads(run: Any) -> None:
+    data = run(valid_message()).model_dump()
+    del data["thinking_block_count"]
+    assert ModelAssessment.model_validate(data).thinking_block_count is None
+
+
 SCHEMA_INVALID_OUTPUTS = {
     "not json": "{risk_level: high",
     "not an object": json.dumps(["high"]),
@@ -424,6 +443,16 @@ BROKEN_RECORDS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "api_error with usage": ("api_error", {"usage": USAGE}, "no usage and no cost"),
     "api_error with a cost": ("api_error", {"cost_micro_usd": 1}, "no usage and no cost"),
+    "api_error with a thinking block count": (
+        "api_error",
+        {"thinking_block_count": 0},
+        "no thinking block count",
+    ),
+    "negative thinking block count": (
+        "valid",
+        {"thinking_block_count": -1},
+        "greater than or equal to 0",
+    ),
 }
 
 

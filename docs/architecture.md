@@ -197,6 +197,9 @@ An immutable model linked to the transaction by `transaction_id` and to its aler
 - `stop_reason`, `refusal_category`, and token usage (`input_tokens`, `output_tokens`,
   `cache_creation_input_tokens`, `cache_read_input_tokens`);
 - `raw_output` and `raw_output_sha256`;
+- `thinking_block_count`, how many `thinking` and `redacted_thinking` blocks the response
+  held. It is a count only: the thinking text is never read, stored or logged. It is `null`
+  for an `api_error` and in records made before the field existed;
 - `validation_status`, `validation_errors`, `case_normalizations`;
 - `assessment`, present only when the status is `valid`;
 - `error_type` and `error_status_code` for `api_error`;
@@ -208,8 +211,8 @@ An immutable model linked to the transaction by `transaction_id` and to its aler
   prompt length; the default model is still Claude Haiku 5.5.
 
 The record's validator enforces the invariants: an assessment exists if and only if the
-status is `valid`, the hash matches the raw output, and an `api_error` has no usage and no
-cost.
+status is `valid`, the hash matches the raw output, and an `api_error` has no usage, no
+cost and no thinking block count.
 
 ### Logging
 
