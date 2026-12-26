@@ -383,6 +383,16 @@ and without thinking, the `high` ratings on `S03`, `S04` and `S06`, and `S04` by
 amount. Thinking is not recorded, so that split is an estimate from the text length per
 output token, and it is confounded with the variant. A test checks that the subsection
 quotes the script's output.
+`python -m evals.analysis.experiment_4 <A run> <B run> <C run>` applies Experiment 4's
+counting rule to its three run directories of prompt `v4`: it prints the control check of A
+against Experiment 3's `v4` run, the thinking tokens the API reported and H4.1, every bar of
+H4.2 and H4.3, the selection bars for each configuration, each verdict, and the selection
+(the cheapest configuration that meets every bar, or none). H4.1 uses the exact count in
+`thinking_tokens`; it is not evaluable when the API reported no count for a valid output of
+A or B. The selection bars are Experiment 3's supporting bars, taken from that script. The
+reference values are transcribed from the section; tests check them against the section's
+text, and Experiment 3's `v4` run must reproduce every one. Experiment 4 has not been run:
+the three-run flow is tested on copies of that run relabelled as A, B and C.
 
 ### Offline tests
 

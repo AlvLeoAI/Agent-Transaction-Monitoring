@@ -37,8 +37,14 @@ definitions only. H3.1, H3.2 and H3.3 supported; H3.4 and H3.5 refuted. `v4` is 
 `python -m evals.analysis.experiment_3_posthoc` the post-hoc observations, which were not
 pre-registered.
 
+Experiment 4 is pre-registered and not run: prompt `v4` in three configurations (A,
+`claude-haiku-5-5` at effort `low`; B, `claude-haiku-5-5` at `medium`; C,
+`claude-sonnet-5-6` at `medium`), all with `--max-tokens 4096`. Its runs need the owner's
+approval. `python -m evals.analysis.experiment_4 <A run> <B run> <C run>` applies its
+counting rule.
+
 Phase 2.1 work:
-- Experiment 4. The owner provides its section of `docs/eval/experiment-hypotheses.md`.
+- Experiment 4's three runs, when the owner approves them, and their results.
 - The S01-T relabel and a clean structuring negative control. The owner writes the labels.
 
 Risk-level wording is deferred to `v5`. The owner provides the wording and the hypotheses:
