@@ -40,6 +40,7 @@ def make_message(
     cache_creation_input_tokens: int | None = None,
     cache_read_input_tokens: int | None = None,
     with_thinking: bool = False,
+    thinking_tokens: int | None = None,
     refusal_category: str | None = None,
     request_id: str | None = "req_test_0001",
 ) -> Message:
@@ -54,6 +55,12 @@ def make_message(
         {"type": "refusal", "category": refusal_category, "explanation": None}
         if stop_reason == "refusal"
         else None
+    )
+    # The API reports the count in `usage.output_tokens_details`; None leaves the object out.
+    details = (
+        {}
+        if thinking_tokens is None
+        else {"output_tokens_details": {"thinking_tokens": thinking_tokens}}
     )
     message = Message.model_validate(
         {
@@ -70,6 +77,7 @@ def make_message(
                 "output_tokens": output_tokens,
                 "cache_creation_input_tokens": cache_creation_input_tokens,
                 "cache_read_input_tokens": cache_read_input_tokens,
+                **details,
             },
         }
     )

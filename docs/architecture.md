@@ -178,6 +178,12 @@ received. Nothing else is normalized.
 Every outcome produces a stored `ModelAssessment`. Invalid output is kept with its status and
 errors and is never used for anything.
 
+`schema_enforcement_failed` is one of the other stop reasons: models later than Claude 5.5
+can return it when an output does not match the schema. It is stored as
+`unexpected_stop_reason` and its text is never parsed, even when it happens to be valid. The
+pinned SDK does not list this value yet and passes the string through; a test sends such a
+response through the real SDK.
+
 ### `ModelAssessment` record
 
 An immutable model linked to the transaction by `transaction_id` and to its alerts by
@@ -197,6 +203,14 @@ An immutable model linked to the transaction by `transaction_id` and to its aler
 - `stop_reason`, `refusal_category`, and token usage (`input_tokens`, `output_tokens`,
   `cache_creation_input_tokens`, `cache_read_input_tokens`);
 - `raw_output` and `raw_output_sha256`;
+- `thinking_block_count`, how many `thinking` and `redacted_thinking` blocks the response
+  held. It is a count only: the thinking text is never read, stored or logged. It is `null`
+  for an `api_error` and in records made before the field existed;
+- `thinking_tokens`, the count the API reports in
+  `usage.output_tokens_details.thinking_tokens`. A count the API did not report stays
+  `null` and is never stored as `0`. It is also `null` for an `api_error` and in records
+  made before the field existed. Thinking tokens are part of `output_tokens`, so the cost
+  does not change;
 - `validation_status`, `validation_errors`, `case_normalizations`;
 - `assessment`, present only when the status is `valid`;
 - `error_type` and `error_status_code` for `api_error`;
@@ -204,11 +218,12 @@ An immutable model linked to the transaction by `transaction_id` and to its aler
   to the next micro-USD, and `priced_as`. Prices come from Anthropic's pricing page; the
   source URL and the date checked sit next to the table. Claude Haiku 5.5 has a higher rate
   card for prompts over 100,000 tokens, where the prompt counts input, cache-write and
-  cache-read tokens.
+  cache-read tokens. Claude Sonnet 5.6 is priced as well, with one rate card for every
+  prompt length; the default model is still Claude Haiku 5.5.
 
 The record's validator enforces the invariants: an assessment exists if and only if the
-status is `valid`, the hash matches the raw output, and an `api_error` has no usage and no
-cost.
+status is `valid`, the hash matches the raw output, and an `api_error` has no usage, no
+cost, no thinking block count and no thinking tokens.
 
 ### Logging
 
@@ -319,7 +334,8 @@ The runner prints the number of calls and an estimated cost, and calls the API o
 stops before a call whose worst-case cost could cross the cap and keeps every record written
 so far. Each run writes one JSONL file per run number, a `config.json` and a `report.md` to
 a timestamped directory under `evals/runs/`, which git ignores (Experiment 1's two run
-directories, Experiment 2's one and Experiment 3's two are committed). The configuration file is
+directories, Experiment 2's one, Experiment 3's two and Experiment 4's three are committed).
+The configuration file is
 written before the first call, so an interrupted run still records what it was.
 The plan, `config.json` and the report header also give the installed versions of
 `anthropic`, `pydantic`, `pydantic-core` and `pydantic-settings`, read from the
@@ -368,6 +384,17 @@ and without thinking, the `high` ratings on `S03`, `S04` and `S06`, and `S04` by
 amount. Thinking is not recorded, so that split is an estimate from the text length per
 output token, and it is confounded with the variant. A test checks that the subsection
 quotes the script's output.
+`python -m evals.analysis.experiment_4 <A run> <B run> <C run>` applies Experiment 4's
+counting rule to its three run directories of prompt `v4`: it prints the control check of A
+against Experiment 3's `v4` run, the thinking tokens the API reported and H4.1, every bar of
+H4.2 and H4.3, the selection bars for each configuration, each verdict, and the selection
+(the cheapest configuration that meets every bar, or none). H4.1 uses the exact count in
+`thinking_tokens`; it is not evaluable when the API reported no count for a valid output of
+A or B. The selection bars are Experiment 3's supporting bars, taken from that script. The
+reference values are transcribed from the section; tests check them against the section's
+text, and Experiment 3's `v4` run must reproduce every one. The three-run flow is tested on
+copies of that run relabelled as A, B and C, and a test checks that the section's Results
+quote the script's output for the three committed Experiment 4 runs.
 
 ### Offline tests
 
@@ -385,6 +412,32 @@ default, or `v2`), `ATM_PROMPTS_DIR`. The eval runner takes the model, effort an
 own flags, so it ignores `ATM_MODEL`, `ATM_EFFORT` and `ATM_PROMPT_VERSION`; `--max-tokens`
 overrides `ATM_MAX_TOKENS` when given. A model without an entry in `MODEL_PRICING` is rejected at startup. The
 API key is not a setting: the Anthropic SDK reads `ANTHROPIC_API_KEY` from the environment.
+
+## Model selection and capacity (hypothetical scenario)
+
+The figures in this section are assumptions made to size the choice of model. They are not
+production data: this project has no production traffic.
+
+- **Load.** 200 agents, each making 50 payments a day: 10,000 payments a day.
+- **Alerting.** 2% of payments raise an alert: 200 alerts a day.
+- **Model calls.** The model is called only after an alert, once per alerted transaction:
+  about 200 model calls a day.
+
+Under these assumptions the model choice is decided as follows:
+
+- A configuration is a model, an effort level, an output token limit and a prompt version.
+  Configurations are compared in a pre-registered experiment
+  (`docs/eval/experiment-hypotheses.md`), with the bars set before the run.
+- The cheapest configuration that meets every bar wins. Cost is what the runner records per
+  call, from `MODEL_PRICING`.
+- Patterns that fire no rule do not reach the model in production, whichever model is
+  chosen: `monitor_transaction` makes no model call without an alert. The eval runner asks
+  the model about such cases anyway (see [Live runner](#live-runner)), so its results on
+  them describe the model, not what production would catch.
+
+For scale: Experiment 3 measured a mean of 595 micro-USD per call for `v4`, the prompt
+Experiment 4 tests, on Claude Haiku 5.5 at effort `low`, which is about 0.12 USD a day at
+200 calls. No Claude Sonnet 5.6 call has been measured.
 
 ## Money
 

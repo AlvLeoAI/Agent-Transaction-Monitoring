@@ -30,6 +30,26 @@ def test_every_priced_model_has_integer_prices() -> None:
             assert all(isinstance(v, int) for v in card.model_dump().values())
 
 
+def test_sonnet_5_6_is_priced_as_the_pricing_page_lists_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    # $2 input, $10 output, $2.50 5-minute cache writes, $0.10 cache hits per million tokens.
+    pricing = MODEL_PRICING["claude-sonnet-5-6"]
+    assert pricing.standard.model_dump() == {
+        "input": 2_000_000,
+        "output": 10_000_000,
+        "cache_write_5m": 2_500_000,
+        "cache_read": 100_000,
+    }
+    # One row on the page: no price by prompt length.
+    assert pricing.long_context == pricing.standard
+    monkeypatch.setenv("ATM_MODEL", "claude-sonnet-5-6")
+    assert Settings().model == "claude-sonnet-5-6"
+
+
+def test_the_default_model_is_unchanged() -> None:
+    assert DEFAULT_MODEL == "claude-haiku-5-5"
+    assert Settings().model == DEFAULT_MODEL
+
+
 def test_settings_are_frozen() -> None:
     settings = Settings()
     with pytest.raises(ValidationError):

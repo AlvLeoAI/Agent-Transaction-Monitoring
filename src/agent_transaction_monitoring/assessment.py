@@ -202,6 +202,15 @@ class ModelAssessment(FrozenModel):
     usage: TokenUsage | None
     raw_output: str | None
     raw_output_sha256: Sha256Hex | None
+    # How many thinking blocks (`thinking` and `redacted_thinking`) the response held. A
+    # count only: the thinking text is never read, stored or logged. None when there was no
+    # response (`api_error`) and in records made before this field existed.
+    thinking_block_count: NonNegativeInt | None = None
+    # The thinking tokens the API reported for the response
+    # (`usage.output_tokens_details.thinking_tokens`). None when the API reported no count,
+    # when there was no response (`api_error`) and in records made before this field
+    # existed. A missing count is never stored as 0: 0 is a count the API can report.
+    thinking_tokens: NonNegativeInt | None = None
 
     validation_status: ValidationStatus
     validation_errors: tuple[str, ...]
@@ -230,6 +239,10 @@ class ModelAssessment(FrozenModel):
             raise ValueError("error_type is set if and only if validation_status is api_error")
         if api_error and (self.usage is not None or self.cost_micro_usd != 0):
             raise ValueError("an api_error has no usage and no cost")
+        if api_error and self.thinking_block_count is not None:
+            raise ValueError("an api_error has no response, so no thinking block count")
+        if api_error and self.thinking_tokens is not None:
+            raise ValueError("an api_error has no response, so no thinking tokens")
         return self
 
 
@@ -474,6 +487,27 @@ def _raw_text(message: Message) -> str:
     return "".join(block.text for block in message.content if block.type == "text")
 
 
+THINKING_BLOCK_TYPES: Final = frozenset({"thinking", "redacted_thinking"})
+
+
+def _thinking_block_count(message: Message) -> int:
+    # Counted by type alone. The blocks' text is never read, so it cannot be stored or logged.
+    return sum(block.type in THINKING_BLOCK_TYPES for block in message.content)
+
+
+def _thinking_tokens(message: Message) -> int | None:
+    """The thinking token count the API reported, or None when it reported none.
+
+    A missing count stays missing and is never turned into 0. The SDK parses responses
+    leniently, so the value is checked here: only a non-negative integer is a count.
+    """
+    details = message.usage.output_tokens_details
+    reported: object = getattr(details, "thinking_tokens", None)
+    if isinstance(reported, bool) or not isinstance(reported, int) or reported < 0:
+        return None
+    return reported
+
+
 def _usage(message: Message) -> TokenUsage:
     u = message.usage
     return TokenUsage(
@@ -671,6 +705,8 @@ class TransactionAssessor:
                 usage=usage,
                 raw_output=raw,
                 raw_output_sha256=sha256_hex(raw.encode("utf-8")),
+                thinking_block_count=_thinking_block_count(message),
+                thinking_tokens=_thinking_tokens(message),
                 validation_status=status,
                 validation_errors=errors,
                 case_normalizations=changes,

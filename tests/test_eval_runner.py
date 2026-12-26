@@ -40,7 +40,7 @@ from evals.report import report_for_directory
 from evals.run import call_inputs, estimate, main
 from evals.seeds import load_seeds
 
-from support import FakeMessagesClient, fixed_clock, valid_message
+from support import VALID_OUTPUT, FakeMessagesClient, fixed_clock, make_message, valid_message
 
 SEED_LIST = load_seeds()
 SEEDS = {s.seed_id: s for s in SEED_LIST}
@@ -234,6 +234,116 @@ def test_experiment_3_keeps_its_recorded_citation_versions_and_report(
     assert "| experiment | 3 |" in report
     assert "| anthropic version | 2.16.0 |" in report
     assert "| pydantic-core version | 2.50.5 |" in report
+
+
+# --- Thinking block count and thinking tokens -------------------------------------------------
+
+COMMITTED_RUNS = (*EXPERIMENT_1_RUNS, EXPERIMENT_2_RUN, *EXPERIMENT_3_RUNS.values())
+
+
+@pytest.mark.parametrize("name", COMMITTED_RUNS)
+def test_runs_recorded_before_the_thinking_fields_load_and_rebuild(name: str) -> None:
+    # Experiments 1 to 3 predate both fields: their JSONL has neither, every record still
+    # loads with both missing (not 0), and the report rebuilds byte for byte.
+    directory = runner.DEFAULT_OUTPUT_DIR / name
+    paths = sorted(directory.glob("run-*.jsonl"))
+    assert len(paths) == 3
+    text = "".join(p.read_text(encoding="utf-8") for p in paths)
+    assert "thinking_block_count" not in text
+    assert "thinking_tokens" not in text
+    records = list(read_records(paths))
+    assert len(records) == 360
+    assert {r.assessment.thinking_block_count for r in records} == {None}
+    assert {r.assessment.thinking_tokens for r in records} == {None}
+    assert report_for_directory(directory) == (directory / REPORT_FILENAME).read_text(
+        encoding="utf-8"
+    )
+
+
+# Configuration: run directory, model, effort and the cost cap the owner approved.
+EXPERIMENT_4_RUNS = {
+    "A": ("20261226T040120Z-v4-dev", "claude-haiku-5-5", "low", 921_288),
+    "B": ("20261226T041526Z-v4-dev", "claude-haiku-5-5", "medium", 921_288),
+    "C": ("20261226T043830Z-v4-dev", "claude-sonnet-5-6", "medium", 10_000_000),
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "model", "effort", "cap"), EXPERIMENT_4_RUNS.values(), ids=list(EXPERIMENT_4_RUNS)
+)
+def test_experiment_4_keeps_its_recorded_citation_settings_and_report(
+    name: str, model: str, effort: str, cap: int
+) -> None:
+    # Cites the pre-registration commit, used prompt v4 as it ships under the configuration's
+    # settings, recorded the installed versions the section states, completed every call
+    # under its cap and rebuilds the same report byte for byte.
+    directory = runner.DEFAULT_OUTPUT_DIR / name
+    summary = RunSummary.model_validate_json((directory / CONFIG_FILENAME).read_bytes())
+    experiment_1 = RunSummary.model_validate_json(
+        (runner.DEFAULT_OUTPUT_DIR / EXPERIMENT_1_RUNS[0] / CONFIG_FILENAME).read_bytes()
+    )
+    config = summary.config
+    assert config.hypotheses.experiment == "4"
+    assert config.hypotheses.commit == "b192d3a4462400e67c779099d5c1e9a1faa17ca3"
+    assert (config.prompt_version, config.model, config.effort) == ("v4", model, effort)
+    assert (config.max_tokens, config.runs, config.split) == (4096, 3, Split.DEV)
+    assert config.max_cost_micro_usd == cap
+    assert config.prompt_sha256 == load_classifier_prompt(Settings().prompts_dir, "v4").sha256
+    assert config.dataset_sha256 == experiment_1.config.dataset_sha256
+    assert config.dependencies == DependencyVersions(
+        anthropic="2.16.0", pydantic="2.14.4", pydantic_core="2.50.5", pydantic_settings="2.16.4"
+    )
+    assert summary.outcome.completed_calls == config.planned_calls == 360
+    assert summary.outcome.stopped_early is None
+    assert summary.outcome.total_cost_micro_usd <= cap
+    report = (directory / REPORT_FILENAME).read_text(encoding="utf-8")
+    assert report_for_directory(directory) == report
+    assert "| experiment | 4 |" in report
+    assert "| anthropic version | 2.16.0 |" in report
+    assert "| pydantic-core version | 2.50.5 |" in report
+
+
+@pytest.mark.parametrize(
+    ("name", "model", "effort", "cap"), EXPERIMENT_4_RUNS.values(), ids=list(EXPERIMENT_4_RUNS)
+)
+def test_experiment_4s_records_carry_the_thinking_fields_of_every_response(
+    name: str, model: str, effort: str, cap: int
+) -> None:
+    # Unlike Experiments 1 to 3, every record has both counts: the API reported the thinking
+    # tokens on all 360 responses and none was an API error. The model served is the one asked.
+    directory = runner.DEFAULT_OUTPUT_DIR / name
+    paths = sorted(directory.glob("run-*.jsonl"))
+    assert len(paths) == 3
+    records = list(read_records(paths))
+    assert len(records) == 360
+    assert all(r.assessment.thinking_block_count is not None for r in records)
+    assert all(r.assessment.thinking_tokens is not None for r in records)
+    assert {r.assessment.requested_model for r in records} == {model}
+    assert {r.assessment.model for r in records} == {model}
+    assert sum(r.assessment.cost_micro_usd for r in records) <= cap
+
+
+@pytest.mark.parametrize("reported", [77, 0, None], ids=["reported", "zero", "not reported"])
+def test_a_new_run_records_the_thinking_fields_of_every_response(
+    tmp_path: Path, reported: int | None
+) -> None:
+    factory = ClientFactory()
+    factory.client = FakeMessagesClient(
+        make_message(json.dumps(VALID_OUTPUT), with_thinking=True, thinking_tokens=reported)
+    )
+    code = run_main(tmp_path, "--prompt", "v2", "--split", "holdout", "--confirm", factory=factory)
+    assert code == 0
+    out = run_dir(tmp_path)
+    records = list(read_records([out / "run-1.jsonl"]))
+    assert records
+    assert {r.assessment.thinking_block_count for r in records} == {1}
+    assert [r.assessment.thinking_tokens for r in records] == [reported] * len(records)
+    line = json.loads((out / "run-1.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert line["assessment"]["thinking_block_count"] == 1
+    # A count the API did not report is written as null, never as 0.
+    assert "thinking_tokens" in line["assessment"]
+    assert line["assessment"]["thinking_tokens"] == reported
+    assert report_for_directory(out) == (out / REPORT_FILENAME).read_text(encoding="utf-8")
 
 
 # --- Installed dependency versions --------------------------------------------------------

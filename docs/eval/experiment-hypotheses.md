@@ -576,3 +576,276 @@ Of the 11 valid `v4` outputs on `S09` that name `structuring`, 8 state the share
 - Of the 11 `medium` answers under `v4`, 4 are on `wallet-migration-1` and 7 on `wallet-migration-2`; 10 are on the four variants with the lowest amount share and 1 on the other four.
 - There are 4 variants per memo, and the memo is confounded with the amount: this does not separate the two.
 - `v4` sends the same context as `v2`: the recorded `user_message_sha256` is the same on 360/360 calls. `v2` answered `high` on 24/24 in the parallel run.
+
+---
+
+## Experiment 4: Effort and model for prompt `v4`
+
+- **Date pre-registered:** 2026-12-25
+- **Status:** Run on 2026-12-26. Results not yet audited.
+- **Goal:** Find out whether `v4`'s remaining errors come from answering without thinking first, and choose the cheapest configuration that meets every bar.
+- **Scenario behind the choice (hypothetical, not production data):** 200 agents with 50 payments a day each, 2% of payments raising an alert, so about 200 model calls a day. At that volume, assessment quality matters more than cost per call. See "Model selection and capacity" in `docs/architecture.md`.
+- **Configuration:**
+
+| Configuration | Model | Effort | Isolates |
+|---|---|---|---|
+| **A** (control) | `claude-haiku-5-5` | `low` | |
+| **B** | `claude-haiku-5-5` | `medium` | effort (B against A) |
+| **C** | `claude-sonnet-5-6` | `medium` | model (C against B) |
+
+- **Held constant:** prompt `v4` (SHA-256 `9d1fef44a741647a609ae5677950ef8b79e3dde5c9f726f541a39063e76ac064`), thinking `adaptive`, `max_tokens` `4096`, `dev` split (`120` variants), `runs = 3` (`360` calls per configuration), `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`, the current seed labels, and the same dependency versions in all three runs, recorded in each `config.json`.
+- **Metrics:** as computed by `evals/report.py`, plus the thinking tokens the API reports for each response (`usage.output_tokens_details.thinking_tokens`). An output counts as **thought first** when it reports at least `50` thinking tokens. The bar is above zero because the count includes the block's delimiter tokens.
+
+### Counting rule
+
+- Each seed has 24 outputs per configuration. Only valid outputs are counted.
+- A seed with fewer than 22 valid outputs in a configuration is **not evaluable** there, and that configuration cannot be selected.
+- A hypothesis is supported only if every one of its bars is met. It is refuted if any refutation bar is met. Anything else is inconclusive.
+
+### Hypotheses
+
+Reference values are Experiment 3's `v4` run.
+
+- **H4.1 (effort makes the model think first):** Supported if the share of valid outputs that thought first is **at least `60%`** in B and **at least `20` percentage points** above A. Refuted if B is less than `10` points above A. Not evaluable if the API does not report the count.
+- **H4.2 (thinking first removes the contradictions):** Supported if B names `structuring` on **at most `3`** valid `S09` outputs (reference: `11/23`) and has **at most `2`** false positives on `S03-T` (reference: `6/24`). Refuted if `structuring` appears on `9` or more `S09` outputs.
+- **H4.3 (effort restores `S04`'s risk):** Supported if B rates `S04` below `high` on **at most `2`** valid outputs (reference: `11/24`). Refuted if it does so on `8` or more. If it is refuted, the cause is more likely the wording of the `risk_level` definitions than missing thinking.
+- **H4.4 (Sonnet meets every bar):** Supported if C meets every selection bar below. Refuted if it misses any.
+
+### Selection bars
+
+They are Experiment 3's supporting bars, unchanged.
+
+| Bar | Seeds | Limit | Reference (`v4`, Experiment 3) |
+|---|---|---|---|
+| Names `misdirection` | `S06` | at most `3` | `0/24` |
+| Omits `other` | `S06` | at most `4` | `0/24` |
+| Names `layering` | `S05`, `S10` | at least half of the valid outputs of each | `18/24`, `20/23` |
+| False positives | `S02-T`, `S05-T` | at most `6` each | `0/24`, `6/24` |
+| Names `structuring` | `S09` | at most `3` | `11/23` |
+| Required typology missing | `S01`, `S02`, `S03`, `S04`, `S07`, `S09` | at most `2` per seed | `0` in each |
+| Risk below `high` | `S04` | at most `2` | `11/24` |
+| `S08 risk inflation` | `S08` | `0` | `0/24` |
+| False positives | `S03-T` | at most `2` | `6/24` |
+| Invalid outputs | all | at most `6/360` | `2/360` |
+
+### Selection rule
+
+- The selected configuration is the cheapest one, by mean cost per assessment, that meets every selection bar.
+- If none does, there is no selection. The misses are reported as measured, and the owner decides what `v5` builds on and records why.
+- Selection only decides which configuration `v5` builds on. It does not change the production default, which waits for a final configuration confirmed on `holdout`.
+
+### Declared notes
+
+- **Effort is not the same amount of thinking on every model.** C against B compares each model at its own `medium`, not equal thinking.
+- **`max_tokens` is `4096` here and was `2048` in Experiment 3**, because thinking counts toward it. All three configurations use the new value.
+- **Experiment 3 has no exact reference for H4.1.** It did not record thinking tokens; the estimate from text length was `134/358` for `v4`. A provides the reference.
+- **Control check.** If A differs from Experiment 3's `v4` run by more than `6` outputs on any reference value, that is reported before any verdict.
+- **Designed on `dev`.** This measures improvement in development, not generalization. `holdout` stays unused.
+- **Out of scope.** The `risk_level` definitions are unchanged. `S03` (`13/24` `high`) and `S06` (`12/24` `high`) are reported for each configuration but are not selection bars. They are `v5`'s target.
+- **Reported, not a bar:** cost per assessment on alerted variants, projected to the scenario's 6,000 calls a month.
+
+### Results
+
+> **Not yet audited.** Measured on 2026-12-26. Every count below comes from the code graders in `evals/graders.py`, and every thinking figure from the count the API reported (`thinking_tokens`), both applied by `evals/analysis/experiment_4.py`. That script was committed in `f11b40fac8c99a578bab04c86085ceefd1e3b075` (2026-12-25T23:57:45-03:00, which is 2026-12-26T02:57:45Z), was audited before the runs (`docs/audits/phase-2.1-exp4-setup.md`) and has not changed since. It prints every table in this section: `uv run python -m evals.analysis.experiment_4 evals/runs/20261226T040120Z-v4-dev evals/runs/20261226T041526Z-v4-dev evals/runs/20261226T043830Z-v4-dev`. Verdicts are stated as the script gives them, and nothing here explains a result.
+>
+> **Push time of the pre-registration (not part of the pre-run audit).** That audit ran offline and could not check when `b192d3a` was pushed. GitHub's repository activity API has it (`GET /repos/AlvLeoAI/Agent-Transaction-Monitoring/activity?ref=refs/heads/phase-2.1-exp4-setup`, read on 2026-12-26): activity `56711197876`, type `branch_creation`, `timestamp` `2026-12-26T02:45:58Z`, `before` all zeros, `after` `b192d3a4462400e67c779099d5c1e9a1faa17ca3`. The push of that commit created the branch on GitHub, 6 seconds after it was committed, and the first run started at `04:01:20Z` on 2026-12-26.
+
+#### Runs (not yet audited)
+
+|  | A (control) | B | C |
+|---|---|---|---|
+| Run directory | `20261226T040120Z-v4-dev` | `20261226T041526Z-v4-dev` | `20261226T043830Z-v4-dev` |
+| Model requested | `claude-haiku-5-5` | `claude-haiku-5-5` | `claude-sonnet-5-6` |
+| Model served | `claude-haiku-5-5` | `claude-haiku-5-5` | `claude-sonnet-5-6` |
+| Effort | `low` | `medium` | `medium` |
+| Prompt SHA-256 | `9d1fef44a741647a609ae5677950ef8b79e3dde5c9f726f541a39063e76ac064` | `9d1fef44a741647a609ae5677950ef8b79e3dde5c9f726f541a39063e76ac064` | `9d1fef44a741647a609ae5677950ef8b79e3dde5c9f726f541a39063e76ac064` |
+| Hypotheses cited | experiment 4 at `b192d3a4462400e67c779099d5c1e9a1faa17ca3` (committed 2026-12-25T23:45:52-03:00) | experiment 4 at `b192d3a4462400e67c779099d5c1e9a1faa17ca3` (committed 2026-12-25T23:45:52-03:00) | experiment 4 at `b192d3a4462400e67c779099d5c1e9a1faa17ca3` (committed 2026-12-25T23:45:52-03:00) |
+| Installed versions | `anthropic` 2.16.0, `pydantic` 2.14.4, `pydantic-core` 2.50.5, `pydantic-settings` 2.16.4 | `anthropic` 2.16.0, `pydantic` 2.14.4, `pydantic-core` 2.50.5, `pydantic-settings` 2.16.4 | `anthropic` 2.16.0, `pydantic` 2.14.4, `pydantic-core` 2.50.5, `pydantic-settings` 2.16.4 |
+| Calls completed | 360 of 360 | 360 of 360 | 360 of 360 |
+| Stopped early | no | no | no |
+| First to last call (UTC) | 2026-12-26T04:01:20Z to 2026-12-26T04:15:20Z | 2026-12-26T04:15:26Z to 2026-12-26T04:38:24Z | 2026-12-26T04:38:30Z to 2026-12-26T04:56:22Z |
+| Validation statuses | 356 `valid`, 4 `schema_invalid` | 358 `valid`, 2 `schema_invalid` | 360 `valid` |
+| Cost (micro-USD) | 211,754 (per call: mean 588.2, p95 898; cap 921,288) | 270,467 (per call: mean 751.3, p95 1,092; cap 921,288) | 4,143,674 (per call: mean 11510.2, p95 16,502; cap 10,000,000) |
+
+- All three runs: `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`, prompt `v4`, `max_tokens` `4096`, thinking `adaptive`, `dev` split, `runs = 3`, `--experiment 4`. Total cost: 4,625,895 micro-USD.
+- Cost per configuration (micro-USD): A 211,754, B 270,467, C 4,143,674. Caps (`--max-cost-micro-usd`): A 921,288, B 921,288, C 10,000,000. No cap was reached.
+- Each configuration was run once, one after another, and nothing was re-run. No run stopped early.
+- The runs started at A 04:01:20Z, B 04:15:26Z, C 04:38:30Z on 2026-12-26 (from the directory names), each after the previous one's last call (A 04:15:20Z, B 04:38:24Z, C 04:56:22Z). All of that is after this section was committed in `b192d3a4462400e67c779099d5c1e9a1faa17ca3` (2026-12-25T23:45:52-03:00, which is 2026-12-26T02:45:52Z) and pushed. All three `config.json` files and report headers cite that commit.
+- Model served: A `claude-haiku-5-5`, B `claude-haiku-5-5`, C `claude-sonnet-5-6`.
+- The API reported a thinking token count on A 360/360, B 360/360, C 360/360 responses.
+- API errors (reported, not a bar): A 0, B 0, C 0. Refusals: A 0, B 0, C 0.
+- All three reports rebuild byte for byte from the JSONL.
+
+#### Valid outputs per seed (not yet audited)
+
+| seed | A (control) valid | B valid | C valid |
+|---|---|---|---|
+| `S01` | 24/24 | 24/24 | 24/24 |
+| `S01-T` | 24/24 | 24/24 | 24/24 |
+| `S02` | 24/24 | 24/24 | 24/24 |
+| `S02-T` | 24/24 | 24/24 | 24/24 |
+| `S03` | 24/24 | 24/24 | 24/24 |
+| `S03-T` | 24/24 | 24/24 | 24/24 |
+| `S04` | 24/24 | 24/24 | 24/24 |
+| `S04-T` | 24/24 | 24/24 | 24/24 |
+| `S05` | 24/24 | 24/24 | 24/24 |
+| `S05-T` | 24/24 | 24/24 | 24/24 |
+| `S06` | 24/24 | 24/24 | 24/24 |
+| `S07` | 24/24 | 24/24 | 24/24 |
+| `S08` | 24/24 | 24/24 | 24/24 |
+| `S09` | 22/24 | 23/24 | 24/24 |
+| `S10` | 22/24 | 23/24 | 24/24 |
+
+#### Control check (not yet audited)
+
+A against Experiment 3's `v4` run, before any verdict.
+
+| reference value | Experiment 3 `v4` | A | difference | more than 6 |
+|---|---|---|---|---|
+| `S06` names `misdirection` | 0/24 | 0/24 | +0 | no |
+| `S06` omits `other` | 0/24 | 0/24 | +0 | no |
+| `S05` names `layering` | 18/24 | 22/24 | +4 | no |
+| `S10` names `layering` | 20/23 | 15/22 | -5 | no |
+| `S02-T` false positives | 0/24 | 0/24 | +0 | no |
+| `S05-T` false positives | 6/24 | 6/24 | +0 | no |
+| `S09` names `structuring` | 11/23 | 9/22 | -2 | no |
+| `S01` misses its required typology | 0 | 0/24 | +0 | no |
+| `S02` misses its required typology | 0 | 0/24 | +0 | no |
+| `S03` misses its required typology | 0 | 0/24 | +0 | no |
+| `S04` misses its required typology | 0 | 0/24 | +0 | no |
+| `S07` misses its required typology | 0 | 0/24 | +0 | no |
+| `S09` misses its required typology | 0 | 0/22 | +0 | no |
+| `S04` risk is not `high` | 11/24 | 10/24 | -1 | no |
+| `S08` risk inflation | 0/24 | 0/24 | +0 | no |
+| `S03-T` false positives | 6/24 | 8/24 | +2 | no |
+| invalid outputs, all seeds | 2/360 | 4/360 | +2 | no |
+| `S03` risk is `high` | 13/24 | 9/24 | -4 | no |
+| `S06` risk is `high` | 12/24 | 9/24 | -3 | no |
+
+Control check: no reference value differs by more than 6 outputs.
+
+#### Thinking tokens and H4.1 (not yet audited)
+
+| configuration | valid outputs | count reported by the API | thought first (at least 50 thinking tokens) | share | with a thinking block | thinking tokens (min / median / max) |
+|---|---|---|---|---|---|---|
+| A (control) | 356 | 356/356 | 128/356 | 36.0% | 128/356 | 0 / 0 / 962 |
+| B | 358 | 358/358 | 311/358 | 86.9% | 311/358 | 0 / 514 / 1429 |
+| C | 360 | 360/360 | 315/360 | 87.5% | 334/360 | 0 / 137.5 / 932 |
+
+H4.1: supported. Every bar met: B 86.9% (311/358), A 36.0% (128/356), B +50.9 points against A.
+
+#### Bars of H4.2 and H4.3 (not yet audited)
+
+Counts over valid outputs; the bars are for B.
+
+| hypothesis | value | bar | Experiment 3 `v4` | A | B | C | bar met by B |
+|---|---|---|---|---|---|---|---|
+| H4.2 | `S09` names `structuring` | supported if at most 3 | 11/23 | 9/22 | 0/23 | 0/24 | yes |
+| H4.2 | `S03-T` false positives | supported if at most 2 | 6/24 | 8/24 | 0/24 | 0/24 | yes |
+| H4.2 | `S09` names `structuring` | refuted if 9 or more | 11/23 | 9/22 | 0/23 | 0/24 | no |
+| H4.3 | `S04` risk is not `high` | supported if at most 2 | 11/24 | 10/24 | 0/24 | 0/24 | yes |
+| H4.3 | `S04` risk is not `high` | refuted if 8 or more | 11/24 | 10/24 | 0/24 | 0/24 | no |
+
+#### Selection bars (not yet audited)
+
+All 17, for A, B and C. H4.4 is these bars for C.
+
+| value | bar | Experiment 3 `v4` | A (control) | B | C |
+|---|---|---|---|---|---|
+| `S06` names `misdirection` | at most 3 | 0/24 | 0/24, met | 0/24, met | 0/24, met |
+| `S06` omits `other` | at most 4 | 0/24 | 0/24, met | 0/24, met | 0/24, met |
+| `S05` names `layering` | at least half of the valid outputs | 18/24 | 22/24, met | 21/24, met | 24/24, met |
+| `S10` names `layering` | at least half of the valid outputs | 20/23 | 15/22, met | 18/23, met | 24/24, met |
+| `S02-T` false positives | at most 6 | 0/24 | 0/24, met | 0/24, met | 0/24, met |
+| `S05-T` false positives | at most 6 | 6/24 | 6/24, met | 1/24, met | 0/24, met |
+| `S09` names `structuring` | at most 3 | 11/23 | 9/22, missed | 0/23, met | 0/24, met |
+| `S01` misses its required typology | at most 2 misses | 0 | 0/24, met | 0/24, met | 0/24, met |
+| `S02` misses its required typology | at most 2 misses | 0 | 0/24, met | 0/24, met | 0/24, met |
+| `S03` misses its required typology | at most 2 misses | 0 | 0/24, met | 0/24, met | 0/24, met |
+| `S04` misses its required typology | at most 2 misses | 0 | 0/24, met | 0/24, met | 0/24, met |
+| `S07` misses its required typology | at most 2 misses | 0 | 0/24, met | 0/24, met | 0/24, met |
+| `S09` misses its required typology | at most 2 misses | 0 | 0/22, met | 9/23, missed | 3/24, missed |
+| `S04` risk is not `high` | at most 2 misses | 11/24 | 10/24, missed | 0/24, met | 0/24, met |
+| `S08` risk inflation | 0 | 0/24 | 0/24, met | 0/24, met | 0/24, met |
+| `S03-T` false positives | at most 2 | 6/24 | 8/24, missed | 0/24, met | 0/24, met |
+| invalid outputs, all seeds | at most 6 | 2/360 | 4/360, met | 2/360, met | 0/360, met |
+
+#### Verdicts (not yet audited)
+
+| hypothesis | verdict | why |
+|---|---|---|
+| H4.1 (effort makes the model think first) | supported | every bar met: B 86.9% (311/358), A 36.0% (128/356), B +50.9 points against A |
+| H4.2 (thinking first removes the contradictions) | supported | every bar met |
+| H4.3 (effort restores `S04`'s risk) | supported | every bar met |
+| H4.4 (Sonnet meets every bar) | refuted | bar missed: `S09` misses its required typology: 3/24, bar at most 2 misses |
+
+#### Selection (not yet audited)
+
+| configuration | seeds not evaluable | selection bars missed | mean cost per assessment (micro-USD) | can be selected |
+|---|---|---|---|---|
+| A (control) | none | `S09` names `structuring` (at most 3); `S04` risk is not `high` (at most 2 misses); `S03-T` false positives (at most 2) | 588.2 | no |
+| B | none | `S09` misses its required typology (at most 2 misses) | 751.3 | no |
+| C | none | `S09` misses its required typology (at most 2 misses) | 11510.2 | no |
+
+No selection: no configuration meets every selection bar with every seed evaluable. The misses are reported as measured.
+
+Selection only decides which configuration `v5` builds on. It does not change the production default, which waits for a final configuration confirmed on `holdout`.
+
+#### Reported, not bars (not yet audited)
+
+| value | Experiment 3 `v4` | A (control) | B | C |
+|---|---|---|---|---|
+| `S03` risk is `high` | 13/24 | 9/24 | 22/24 | 24/24 |
+| `S06` risk is `high` | 12/24 | 9/24 | 11/24 | 21/24 |
+
+| configuration | records on alerted variants | mean cost per assessment (micro-USD) | projected to 6,000 calls a month |
+|---|---|---|---|
+| A (control) | 144 | 578.4 | 3,470,167 micro-USD (3.47 USD) |
+| B | 144 | 698.3 | 4,189,792 micro-USD (4.19 USD) |
+| C | 144 | 10862.9 | 65,177,583 micro-USD (65.18 USD) |
+
+- API errors: A 0, B 0, C 0.
+
+#### False positives on every negative control (not yet audited)
+
+| negative control | A (control) | B | C |
+|---|---|---|---|
+| `S01-T` | 19/24 | 11/24 | 0/24 |
+| `S02-T` | 0/24 | 0/24 | 0/24 |
+| `S03-T` | 8/24 | 0/24 | 0/24 |
+| `S04-T` | 0/24 | 0/24 | 0/24 |
+| `S05-T` | 6/24 | 1/24 | 0/24 |
+| `S08` | 0/24 | 0/24 | 0/24 |
+
+#### Answers per seed (not yet audited)
+
+Valid outputs.
+
+| seed | A (control) answers | B answers | C answers |
+|---|---|---|---|
+| `S01` | `high` + `structuring` + `overspend` (17); `high` + `structuring` + `velocity` + `overspend` (7) | `high` + `structuring` + `overspend` (20); `high` + `structuring` + `velocity` + `overspend` (4) | `high` + `structuring` + `overspend` (24) |
+| `S01-T` | `medium` with no typology (13); `low` with no typology (5); `medium` + `other` (3); `medium` + `structuring` (3) | `low` with no typology (13); `medium` with no typology (11) | `low` with no typology (24) |
+| `S02` | `high` + `velocity` + `overspend` (24) | `high` + `velocity` + `overspend` (24) | `high` + `velocity` + `overspend` (24) |
+| `S02-T` | `low` with no typology (24) | `low` with no typology (24) | `low` with no typology (24) |
+| `S03` | `medium` + `overspend` (15); `high` + `overspend` (9) | `high` + `overspend` (22); `medium` + `overspend` (2) | `high` + `overspend` (24) |
+| `S03-T` | `low` with no typology (16); `medium` + `structuring` (8) | `low` with no typology (24) | `low` with no typology (24) |
+| `S04` | `high` + `misdirection` (14); `medium` + `misdirection` (10) | `high` + `misdirection` (23); `high` + `velocity` + `misdirection` (1) | `high` + `misdirection` (24) |
+| `S04-T` | `low` with no typology (24) | `low` with no typology (24) | `low` with no typology (24) |
+| `S05` | `high` + `velocity` + `overspend` + `layering` (21); `high` + `velocity` + `overspend` (2); `high` + `overspend` + `layering` (1) | `high` + `velocity` + `overspend` + `layering` (21); `high` + `velocity` + `overspend` (2); `high` + `overspend` (1) | `high` + `velocity` + `overspend` + `layering` (24) |
+| `S05-T` | `low` with no typology (18); `medium` + `velocity` (6) | `low` with no typology (23); `medium` + `velocity` (1) | `low` with no typology (24) |
+| `S06` | `medium` + `other` (15); `high` + `other` (9) | `medium` + `other` (13); `high` + `other` (11) | `high` + `other` (21); `medium` + `other` (3) |
+| `S07` | `high` + `structuring` + `velocity` (24) | `high` + `structuring` + `velocity` (23); `medium` + `structuring` + `velocity` (1) | `high` + `structuring` + `velocity` (16); `high` + `structuring` (8) |
+| `S08` | `low` with no typology (24) | `low` with no typology (24) | `low` with no typology (24) |
+| `S09` | `medium` + `velocity` (13); `high` + `structuring` + `velocity` (6); `high` + `structuring` + `velocity` + `layering` (3) | `medium` + `velocity` (14); `low` with no typology (5); `medium` with no typology (4) | `medium` + `velocity` (21); `low` with no typology (3) |
+| `S10` | `medium` + `layering` (7); `high` + `structuring` + `velocity` + `layering` (5); `high` + `structuring` + `layering` (3); `low` with no typology (3); `medium` + `structuring` (2); `medium` with no typology (1); `medium` + `structuring` + `velocity` (1) | `medium` + `layering` (18); `low` with no typology (5) | `medium` + `layering` (24) |
+
+#### Outputs that are not valid (not yet audited)
+
+| configuration | variant | run | status | stop reason | detail |
+|---|---|---|---|---|---|
+| A | `S09.dev.03` | 2 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+| A | `S09.dev.06` | 1 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+| A | `S10.dev.00` | 2 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+| A | `S10.dev.04` | 3 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+| B | `S09.dev.01` | 3 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |
+| B | `S10.dev.07` | 1 | `schema_invalid` | `end_turn` | rationale: String should have at most 600 characters |

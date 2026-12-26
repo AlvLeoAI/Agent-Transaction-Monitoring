@@ -161,6 +161,48 @@ def test_leading_thinking_block_is_skipped(run: Any) -> None:
     assert a.raw_output == json.dumps(VALID_OUTPUT)
 
 
+def test_thinking_blocks_are_counted_and_their_text_is_not_kept(run: Any) -> None:
+    with_thinking = run(make_message(json.dumps(VALID_OUTPUT), with_thinking=True))
+    without = run(make_message(json.dumps(VALID_OUTPUT)))
+    assert (with_thinking.thinking_block_count, without.thinking_block_count) == (1, 0)
+    # The count is recorded for every response, whatever its status.
+    assert run(make_message(None, with_thinking=True)).thinking_block_count == 1
+    assert run(make_message("{", stop_reason="max_tokens")).thinking_block_count == 0
+
+
+def test_an_api_error_has_no_thinking_block_count(run: Any) -> None:
+    assert run(status_error(529)).thinking_block_count is None
+
+
+def test_the_reported_thinking_tokens_are_stored(run: Any) -> None:
+    a = run(make_message(json.dumps(VALID_OUTPUT), with_thinking=True, thinking_tokens=380))
+    assert a.thinking_tokens == 380
+    # The count is recorded for every response, whatever its status.
+    assert (
+        run(make_message("{", stop_reason="max_tokens", thinking_tokens=64)).thinking_tokens == 64
+    )
+
+
+def test_a_missing_thinking_token_count_stays_missing(run: Any) -> None:
+    # 0 is a count the API can report; no count at all is None, never 0.
+    assert run(make_message(json.dumps(VALID_OUTPUT), thinking_tokens=0)).thinking_tokens == 0
+    not_reported = run(make_message(json.dumps(VALID_OUTPUT), with_thinking=True))
+    assert not_reported.thinking_tokens is None
+    assert not_reported.model_dump(mode="json")["thinking_tokens"] is None
+
+
+def test_an_api_error_has_no_thinking_tokens(run: Any) -> None:
+    assert run(status_error(529)).thinking_tokens is None
+
+
+def test_a_record_made_before_the_count_existed_still_loads(run: Any) -> None:
+    data = run(valid_message()).model_dump()
+    del data["thinking_block_count"]
+    del data["thinking_tokens"]
+    record = ModelAssessment.model_validate(data)
+    assert (record.thinking_block_count, record.thinking_tokens) == (None, None)
+
+
 SCHEMA_INVALID_OUTPUTS = {
     "not json": "{risk_level: high",
     "not an object": json.dumps(["high"]),
@@ -306,6 +348,16 @@ def test_cost_switches_rate_card_above_long_context_threshold() -> None:
     assert above == 50_001  # 100_000 * 0.50 + 1 * 0.05, rounded up
 
 
+def test_sonnet_5_6_cost_has_one_rate_card() -> None:
+    # 1000 * $2/M + 200 * $10/M = $0.004 = 4000 micro-USD
+    assert cost_micro_usd("claude-sonnet-5-6", usage(1000, 200)) == 4000
+    # cache write 1.25x, cache read 0.05x of input
+    assert cost_micro_usd("claude-sonnet-5-6", usage(0, 0, write=1000, read=1000)) == 2600
+    # No higher price for long prompts, unlike Claude Haiku 5.5.
+    assert cost_micro_usd("claude-sonnet-5-6", usage(100_000, 0, read=1)) == 200_001
+    assert cost_micro_usd("claude-sonnet-5-6", usage(1_000_001, 0)) == 2_000_002
+
+
 def test_unpriced_model_raises() -> None:
     with pytest.raises(KeyError):
         cost_micro_usd("claude-unknown", usage(1, 1))
@@ -414,6 +466,26 @@ BROKEN_RECORDS: dict[str, tuple[str, dict[str, Any], str]] = {
     ),
     "api_error with usage": ("api_error", {"usage": USAGE}, "no usage and no cost"),
     "api_error with a cost": ("api_error", {"cost_micro_usd": 1}, "no usage and no cost"),
+    "api_error with a thinking block count": (
+        "api_error",
+        {"thinking_block_count": 0},
+        "no thinking block count",
+    ),
+    "api_error with thinking tokens": (
+        "api_error",
+        {"thinking_tokens": 0},
+        "no thinking tokens",
+    ),
+    "negative thinking tokens": (
+        "valid",
+        {"thinking_tokens": -1},
+        "greater than or equal to 0",
+    ),
+    "negative thinking block count": (
+        "valid",
+        {"thinking_block_count": -1},
+        "greater than or equal to 0",
+    ),
 }
 
 
