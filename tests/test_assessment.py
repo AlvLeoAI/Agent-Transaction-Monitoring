@@ -174,10 +174,33 @@ def test_an_api_error_has_no_thinking_block_count(run: Any) -> None:
     assert run(status_error(529)).thinking_block_count is None
 
 
+def test_the_reported_thinking_tokens_are_stored(run: Any) -> None:
+    a = run(make_message(json.dumps(VALID_OUTPUT), with_thinking=True, thinking_tokens=380))
+    assert a.thinking_tokens == 380
+    # The count is recorded for every response, whatever its status.
+    assert (
+        run(make_message("{", stop_reason="max_tokens", thinking_tokens=64)).thinking_tokens == 64
+    )
+
+
+def test_a_missing_thinking_token_count_stays_missing(run: Any) -> None:
+    # 0 is a count the API can report; no count at all is None, never 0.
+    assert run(make_message(json.dumps(VALID_OUTPUT), thinking_tokens=0)).thinking_tokens == 0
+    not_reported = run(make_message(json.dumps(VALID_OUTPUT), with_thinking=True))
+    assert not_reported.thinking_tokens is None
+    assert not_reported.model_dump(mode="json")["thinking_tokens"] is None
+
+
+def test_an_api_error_has_no_thinking_tokens(run: Any) -> None:
+    assert run(status_error(529)).thinking_tokens is None
+
+
 def test_a_record_made_before_the_count_existed_still_loads(run: Any) -> None:
     data = run(valid_message()).model_dump()
     del data["thinking_block_count"]
-    assert ModelAssessment.model_validate(data).thinking_block_count is None
+    del data["thinking_tokens"]
+    record = ModelAssessment.model_validate(data)
+    assert (record.thinking_block_count, record.thinking_tokens) == (None, None)
 
 
 SCHEMA_INVALID_OUTPUTS = {
@@ -447,6 +470,16 @@ BROKEN_RECORDS: dict[str, tuple[str, dict[str, Any], str]] = {
         "api_error",
         {"thinking_block_count": 0},
         "no thinking block count",
+    ),
+    "api_error with thinking tokens": (
+        "api_error",
+        {"thinking_tokens": 0},
+        "no thinking tokens",
+    ),
+    "negative thinking tokens": (
+        "valid",
+        {"thinking_tokens": -1},
+        "greater than or equal to 0",
     ),
     "negative thinking block count": (
         "valid",

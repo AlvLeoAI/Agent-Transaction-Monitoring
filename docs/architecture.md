@@ -206,6 +206,11 @@ An immutable model linked to the transaction by `transaction_id` and to its aler
 - `thinking_block_count`, how many `thinking` and `redacted_thinking` blocks the response
   held. It is a count only: the thinking text is never read, stored or logged. It is `null`
   for an `api_error` and in records made before the field existed;
+- `thinking_tokens`, the count the API reports in
+  `usage.output_tokens_details.thinking_tokens`. A count the API did not report stays
+  `null` and is never stored as `0`. It is also `null` for an `api_error` and in records
+  made before the field existed. Thinking tokens are part of `output_tokens`, so the cost
+  does not change;
 - `validation_status`, `validation_errors`, `case_normalizations`;
 - `assessment`, present only when the status is `valid`;
 - `error_type` and `error_status_code` for `api_error`;
@@ -218,7 +223,7 @@ An immutable model linked to the transaction by `transaction_id` and to its aler
 
 The record's validator enforces the invariants: an assessment exists if and only if the
 status is `valid`, the hash matches the raw output, and an `api_error` has no usage, no
-cost and no thinking block count.
+cost, no thinking block count and no thinking tokens.
 
 ### Logging
 

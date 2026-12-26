@@ -236,38 +236,50 @@ def test_experiment_3_keeps_its_recorded_citation_versions_and_report(
     assert "| pydantic-core version | 2.50.5 |" in report
 
 
-# --- Thinking block count ---------------------------------------------------------------------
+# --- Thinking block count and thinking tokens -------------------------------------------------
 
 COMMITTED_RUNS = (*EXPERIMENT_1_RUNS, EXPERIMENT_2_RUN, *EXPERIMENT_3_RUNS.values())
 
 
 @pytest.mark.parametrize("name", COMMITTED_RUNS)
-def test_runs_recorded_before_the_thinking_block_count_load_and_rebuild(name: str) -> None:
-    # Experiments 1 to 3 predate the field: their JSONL does not have it, every record still
-    # loads, and the report rebuilds byte for byte.
+def test_runs_recorded_before_the_thinking_fields_load_and_rebuild(name: str) -> None:
+    # Experiments 1 to 3 predate both fields: their JSONL has neither, every record still
+    # loads with both missing (not 0), and the report rebuilds byte for byte.
     directory = runner.DEFAULT_OUTPUT_DIR / name
     paths = sorted(directory.glob("run-*.jsonl"))
     assert len(paths) == 3
-    assert not any("thinking_block_count" in p.read_text(encoding="utf-8") for p in paths)
+    text = "".join(p.read_text(encoding="utf-8") for p in paths)
+    assert "thinking_block_count" not in text
+    assert "thinking_tokens" not in text
     records = list(read_records(paths))
     assert len(records) == 360
     assert {r.assessment.thinking_block_count for r in records} == {None}
+    assert {r.assessment.thinking_tokens for r in records} == {None}
     assert report_for_directory(directory) == (directory / REPORT_FILENAME).read_text(
         encoding="utf-8"
     )
 
 
-def test_a_new_run_records_the_thinking_block_count_of_every_response(tmp_path: Path) -> None:
+@pytest.mark.parametrize("reported", [77, 0, None], ids=["reported", "zero", "not reported"])
+def test_a_new_run_records_the_thinking_fields_of_every_response(
+    tmp_path: Path, reported: int | None
+) -> None:
     factory = ClientFactory()
-    factory.client = FakeMessagesClient(make_message(json.dumps(VALID_OUTPUT), with_thinking=True))
+    factory.client = FakeMessagesClient(
+        make_message(json.dumps(VALID_OUTPUT), with_thinking=True, thinking_tokens=reported)
+    )
     code = run_main(tmp_path, "--prompt", "v2", "--split", "holdout", "--confirm", factory=factory)
     assert code == 0
     out = run_dir(tmp_path)
     records = list(read_records([out / "run-1.jsonl"]))
     assert records
     assert {r.assessment.thinking_block_count for r in records} == {1}
+    assert [r.assessment.thinking_tokens for r in records] == [reported] * len(records)
     line = json.loads((out / "run-1.jsonl").read_text(encoding="utf-8").splitlines()[0])
     assert line["assessment"]["thinking_block_count"] == 1
+    # A count the API did not report is written as null, never as 0.
+    assert "thinking_tokens" in line["assessment"]
+    assert line["assessment"]["thinking_tokens"] == reported
     assert report_for_directory(out) == (out / REPORT_FILENAME).read_text(encoding="utf-8")
 
 

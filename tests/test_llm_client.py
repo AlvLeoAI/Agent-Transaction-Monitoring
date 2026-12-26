@@ -217,11 +217,45 @@ def test_a_sonnet_5_6_response_with_thinking_blocks_is_parsed(
     # The answer is the text block alone; the three thinking blocks are only counted.
     assert assessment.raw_output == json.dumps(VALID_OUTPUT)
     assert assessment.thinking_block_count == 3
+    assert assessment.thinking_tokens == 380
     # 900 * $2/M + 500 * $10/M = 6800 micro-USD; thinking tokens are output tokens.
     assert assessment.usage is not None
     assert assessment.usage.output_tokens == 500
     assert assessment.cost_micro_usd == 6800
     assert_no_thinking_text(assessment, caplog)
+
+
+THINKING_TOKEN_REPORTS: dict[str, tuple[dict[str, Any], int | None]] = {
+    "reported": ({"output_tokens_details": {"thinking_tokens": 380}}, 380),
+    "reported as zero": ({"output_tokens_details": {"thinking_tokens": 0}}, 0),
+    "no details object": ({}, None),
+    "null details": ({"output_tokens_details": None}, None),
+    "details without the count": ({"output_tokens_details": {}}, None),
+    "null count": ({"output_tokens_details": {"thinking_tokens": None}}, None),
+    "count that is not a number": ({"output_tokens_details": {"thinking_tokens": "many"}}, None),
+    "negative count": ({"output_tokens_details": {"thinking_tokens": -1}}, None),
+    "fractional count": ({"output_tokens_details": {"thinking_tokens": 1.5}}, None),
+}
+# Not covered: the SDK itself turns a numeric string or a boolean into an integer before the
+# application sees it, as it does for every token count.
+
+
+@pytest.mark.parametrize("case", THINKING_TOKEN_REPORTS.values(), ids=THINKING_TOKEN_REPORTS.keys())
+def test_thinking_tokens_are_what_the_api_reported_and_never_a_made_up_zero(
+    case: tuple[dict[str, Any], int | None],
+    monkeypatch: pytest.MonkeyPatch,
+    classifier_prompt: Prompt,
+    injection_transaction: Transaction,
+) -> None:
+    reported, expected = case
+    body = sonnet_body("end_turn")
+    body["usage"] = {"input_tokens": 900, "output_tokens": 500, **reported}
+    _, assessment = sonnet_assess(body, monkeypatch, classifier_prompt, injection_transaction)
+    assert assessment.validation_status == "valid"
+    assert assessment.thinking_tokens == expected
+    assert (assessment.thinking_tokens is None) == (expected is None)
+    # Whatever was reported, the response is priced on its output tokens alone.
+    assert assessment.cost_micro_usd == 6800
 
 
 def test_schema_enforcement_failed_is_stored_and_never_used(
@@ -242,6 +276,7 @@ def test_schema_enforcement_failed_is_stored_and_never_used(
     assert assessment.raw_output == json.dumps(VALID_OUTPUT)
     assert assessment.raw_output_sha256 is not None
     assert assessment.thinking_block_count == 3
+    assert assessment.thinking_tokens == 380
     assert assessment.cost_micro_usd == 6800
     (warning,) = [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert warning.getMessage() == (
