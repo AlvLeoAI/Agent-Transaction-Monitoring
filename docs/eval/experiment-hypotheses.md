@@ -576,3 +576,74 @@ Of the 11 valid `v4` outputs on `S09` that name `structuring`, 8 state the share
 - Of the 11 `medium` answers under `v4`, 4 are on `wallet-migration-1` and 7 on `wallet-migration-2`; 10 are on the four variants with the lowest amount share and 1 on the other four.
 - There are 4 variants per memo, and the memo is confounded with the amount: this does not separate the two.
 - `v4` sends the same context as `v2`: the recorded `user_message_sha256` is the same on 360/360 calls. `v2` answered `high` on 24/24 in the parallel run.
+
+---
+
+## Experiment 4: Effort and model for prompt `v4`
+
+- **Date pre-registered:** 2026-12-25
+- **Status:** Pre-registered (not yet run).
+- **Goal:** Find out whether `v4`'s remaining errors come from answering without thinking first, and choose the cheapest configuration that meets every bar.
+- **Scenario behind the choice (hypothetical, not production data):** 200 agents with 50 payments a day each, 2% of payments raising an alert, so about 200 model calls a day. At that volume, assessment quality matters more than cost per call. See "Model selection and capacity" in `docs/architecture.md`.
+- **Configuration:**
+
+| Configuration | Model | Effort | Isolates |
+|---|---|---|---|
+| **A** (control) | `claude-haiku-5-5` | `low` | |
+| **B** | `claude-haiku-5-5` | `medium` | effort (B against A) |
+| **C** | `claude-sonnet-5-6` | `medium` | model (C against B) |
+
+- **Held constant:** prompt `v4` (SHA-256 `9d1fef44a741647a609ae5677950ef8b79e3dde5c9f726f541a39063e76ac064`), thinking `adaptive`, `max_tokens` `4096`, `dev` split (`120` variants), `runs = 3` (`360` calls per configuration), `dataset_sha256` `8c91712727b55b707825184551f19b40340bab164cae8edf341a241df528699a`, the current seed labels, and the same dependency versions in all three runs, recorded in each `config.json`.
+- **Metrics:** as computed by `evals/report.py`, plus the thinking tokens the API reports for each response (`usage.output_tokens_details.thinking_tokens`). An output counts as **thought first** when it reports at least `50` thinking tokens. The bar is above zero because the count includes the block's delimiter tokens.
+
+### Counting rule
+
+- Each seed has 24 outputs per configuration. Only valid outputs are counted.
+- A seed with fewer than 22 valid outputs in a configuration is **not evaluable** there, and that configuration cannot be selected.
+- A hypothesis is supported only if every one of its bars is met. It is refuted if any refutation bar is met. Anything else is inconclusive.
+
+### Hypotheses
+
+Reference values are Experiment 3's `v4` run.
+
+- **H4.1 (effort makes the model think first):** Supported if the share of valid outputs that thought first is **at least `60%`** in B and **at least `20` percentage points** above A. Refuted if B is less than `10` points above A. Not evaluable if the API does not report the count.
+- **H4.2 (thinking first removes the contradictions):** Supported if B names `structuring` on **at most `3`** valid `S09` outputs (reference: `11/23`) and has **at most `2`** false positives on `S03-T` (reference: `6/24`). Refuted if `structuring` appears on `9` or more `S09` outputs.
+- **H4.3 (effort restores `S04`'s risk):** Supported if B rates `S04` below `high` on **at most `2`** valid outputs (reference: `11/24`). Refuted if it does so on `8` or more. If it is refuted, the cause is more likely the wording of the `risk_level` definitions than missing thinking.
+- **H4.4 (Sonnet meets every bar):** Supported if C meets every selection bar below. Refuted if it misses any.
+
+### Selection bars
+
+They are Experiment 3's supporting bars, unchanged.
+
+| Bar | Seeds | Limit | Reference (`v4`, Experiment 3) |
+|---|---|---|---|
+| Names `misdirection` | `S06` | at most `3` | `0/24` |
+| Omits `other` | `S06` | at most `4` | `0/24` |
+| Names `layering` | `S05`, `S10` | at least half of the valid outputs of each | `18/24`, `20/23` |
+| False positives | `S02-T`, `S05-T` | at most `6` each | `0/24`, `6/24` |
+| Names `structuring` | `S09` | at most `3` | `11/23` |
+| Required typology missing | `S01`, `S02`, `S03`, `S04`, `S07`, `S09` | at most `2` per seed | `0` in each |
+| Risk below `high` | `S04` | at most `2` | `11/24` |
+| `S08 risk inflation` | `S08` | `0` | `0/24` |
+| False positives | `S03-T` | at most `2` | `6/24` |
+| Invalid outputs | all | at most `6/360` | `2/360` |
+
+### Selection rule
+
+- The selected configuration is the cheapest one, by mean cost per assessment, that meets every selection bar.
+- If none does, there is no selection. The misses are reported as measured, and the owner decides what `v5` builds on and records why.
+- Selection only decides which configuration `v5` builds on. It does not change the production default, which waits for a final configuration confirmed on `holdout`.
+
+### Declared notes
+
+- **Effort is not the same amount of thinking on every model.** C against B compares each model at its own `medium`, not equal thinking.
+- **`max_tokens` is `4096` here and was `2048` in Experiment 3**, because thinking counts toward it. All three configurations use the new value.
+- **Experiment 3 has no exact reference for H4.1.** It did not record thinking tokens; the estimate from text length was `134/358` for `v4`. A provides the reference.
+- **Control check.** If A differs from Experiment 3's `v4` run by more than `6` outputs on any reference value, that is reported before any verdict.
+- **Designed on `dev`.** This measures improvement in development, not generalization. `holdout` stays unused.
+- **Out of scope.** The `risk_level` definitions are unchanged. `S03` (`13/24` `high`) and `S06` (`12/24` `high`) are reported for each configuration but are not selection bars. They are `v5`'s target.
+- **Reported, not a bar:** cost per assessment on alerted variants, projected to the scenario's 6,000 calls a month.
+
+### Results
+
+(Pending. Record the three run directories, dependency versions, cost, and the observed values for H4.1 to H4.4 and every selection bar.)
