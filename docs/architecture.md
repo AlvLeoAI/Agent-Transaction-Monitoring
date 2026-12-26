@@ -334,7 +334,8 @@ The runner prints the number of calls and an estimated cost, and calls the API o
 stops before a call whose worst-case cost could cross the cap and keeps every record written
 so far. Each run writes one JSONL file per run number, a `config.json` and a `report.md` to
 a timestamped directory under `evals/runs/`, which git ignores (Experiment 1's two run
-directories, Experiment 2's one and Experiment 3's two are committed). The configuration file is
+directories, Experiment 2's one, Experiment 3's two and Experiment 4's three are committed).
+The configuration file is
 written before the first call, so an interrupted run still records what it was.
 The plan, `config.json` and the report header also give the installed versions of
 `anthropic`, `pydantic`, `pydantic-core` and `pydantic-settings`, read from the
@@ -391,8 +392,9 @@ H4.2 and H4.3, the selection bars for each configuration, each verdict, and the 
 `thinking_tokens`; it is not evaluable when the API reported no count for a valid output of
 A or B. The selection bars are Experiment 3's supporting bars, taken from that script. The
 reference values are transcribed from the section; tests check them against the section's
-text, and Experiment 3's `v4` run must reproduce every one. Experiment 4 has not been run:
-the three-run flow is tested on copies of that run relabelled as A, B and C.
+text, and Experiment 3's `v4` run must reproduce every one. The three-run flow is tested on
+copies of that run relabelled as A, B and C, and a test checks that the section's Results
+quote the script's output for the three committed Experiment 4 runs.
 
 ### Offline tests
 

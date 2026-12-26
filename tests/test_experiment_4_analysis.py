@@ -1,9 +1,9 @@
 """``evals/analysis/experiment_4.py``: Experiment 4's hypotheses, selection bars and selection.
 
 Offline. Experiment 3's committed ``v4`` run must reproduce every reference value the section
-quotes, and the section must still say what the script transcribes from it. No Experiment 4
-run exists yet, so the three-run flow is exercised on copies of that run relabelled as A, B
-and C.
+quotes, and the section must still say what the script transcribes from it. The three-run
+flow is exercised on copies of that run relabelled as A, B and C, and the three committed
+Experiment 4 runs must give the tables and verdicts the section's Results record.
 """
 
 import json
@@ -561,6 +561,94 @@ def test_cost_on_alerted_variants_is_projected_to_the_scenarios_calls(
     assert e4.AlertedCost(3, 1).projected_micro_usd == 2_000
     assert e4.AlertedCost(4, 1).projected_micro_usd == 1_500
     assert e4._usd(1_995_000) == "2.00 USD"
+
+
+# --- The committed Experiment 4 runs ------------------------------------------------------
+
+EXPERIMENT_4_RUNS = tuple(
+    ROOT / "evals" / "runs" / name
+    for name in ("20261226T040120Z-v4-dev", "20261226T041526Z-v4-dev", "20261226T043830Z-v4-dev")
+)
+
+
+@pytest.fixture(scope="module")
+def experiment_4() -> e4.Analysis:
+    a_dir, b_dir, c_dir = EXPERIMENT_4_RUNS
+    return e4.analyse(a_dir, b_dir, c_dir)
+
+
+def test_the_results_quote_the_scripts_tables_for_the_committed_runs(
+    experiment_4: e4.Analysis,
+) -> None:
+    section = "\n".join(experiment_4_section())
+    results = section[section.index("\n### Results\n") :]
+    rows = e4.control_check(experiment_4.counts[e4.CONTROL], experiment_4.valid[e4.CONTROL])
+    candidates = experiment_4.candidates()
+    tables = {
+        "runs": e4.runs_table(experiment_4),
+        "valid outputs": e4.valid_table(experiment_4),
+        "control check": e4.control_table(rows),
+        "control summary": e4.control_summary(rows),
+        "thinking tokens": e4.thinking_table(experiment_4),
+        "H4.1": e4.thinking_summary(experiment_4),
+        "bars of H4.2 and H4.3": e4.bars_table(experiment_4),
+        "selection bars": e4.selection_bars_table(experiment_4),
+        "verdicts": e4.verdicts_table(experiment_4),
+        "selection": e4.selection_table(candidates),
+        "selection summary": e4.selection_summary(candidates),
+        "selection scope": e4.SELECTION_SCOPE,
+        "declared notes": e4.notes_table(experiment_4),
+        "cost on alerted variants": e4.alerted_cost_table(experiment_4),
+        "false positives": e4.false_positive_table(experiment_4),
+        "answers": e4.answers_table(experiment_4),
+        "not valid": e4.not_valid_table(experiment_4),
+    }
+    for name, table in tables.items():
+        assert table in results, name
+    # The control check is recorded before any verdict, and every subsection is marked.
+    order = [
+        results.index(tables[name])
+        for name in ("runs", "control check", "H4.1", "selection bars", "verdicts", "selection")
+    ]
+    assert order == sorted(order)
+    headings = [line for line in results.split("\n") if line.startswith("#### ")]
+    assert headings
+    assert all(line.endswith("(not yet audited)") for line in headings)
+
+
+def test_the_results_name_the_three_run_directories_in_the_scripts_command(
+    experiment_4: e4.Analysis,
+) -> None:
+    section = "\n".join(experiment_4_section())
+    command = "uv run python -m evals.analysis.experiment_4 " + " ".join(
+        f"evals/runs/{path.name}" for path in EXPERIMENT_4_RUNS
+    )
+    assert f"`{command}`" in section
+    assert "- **Status:** Run on 2026-12-26. Results not yet audited." in section.split("\n")
+    assert [experiment_4.runs[name].directory for name in e4.NAMES] == list(EXPERIMENT_4_RUNS)
+
+
+def test_the_committed_runs_give_the_recorded_verdicts(experiment_4: e4.Analysis) -> None:
+    verdicts = {name: result for name, _title, result, _why in experiment_4.verdicts()}
+    assert verdicts == {"H4.1": S, "H4.2": S, "H4.3": S, "H4.4": R}
+    # The three runs are complete, cite experiment 4 and recorded the same installed versions.
+    assert e4.run_notes(experiment_4) == []
+    rows = e4.control_check(experiment_4.counts[e4.CONTROL], experiment_4.valid[e4.CONTROL])
+    assert len(rows) == 19
+    assert not any(row.flagged for row in rows)
+    assert all(row.evaluable for row in rows)
+    # Every seed is evaluable in every configuration, and the API reported every count.
+    assert all(e4.not_evaluable(experiment_4.valid[name]) == () for name in e4.NAMES)
+    assert all(experiment_4.thinking[name].evaluable for name in e4.NAMES)
+    # No configuration meets every selection bar, so none is selected.
+    candidates = experiment_4.candidates()
+    assert [[b.measure for b in c.missed] for c in candidates] == [
+        ["S09.structuring", "S04.risk_not_high", "S03-T.false_positives"],
+        ["S09.required_missing"],
+        ["S09.required_missing"],
+    ]
+    assert e4.select(candidates) is None
+    assert e4.selection_summary(candidates).startswith("No selection:")
 
 
 # --- Run directories ----------------------------------------------------------------------

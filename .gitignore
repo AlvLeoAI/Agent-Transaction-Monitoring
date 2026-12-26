@@ -7,8 +7,8 @@ dist/
 .venv/
 
 # Live eval output (raw model outputs). New runs stay ignored; Experiment 1's two run
-# directories, Experiment 2's one and Experiment 3's two are force-added as the evidence for
-# docs/eval/experiment-hypotheses.md.
+# directories, Experiment 2's one, Experiment 3's two and Experiment 4's three are
+# force-added as the evidence for docs/eval/experiment-hypotheses.md.
 evals/runs/
 
 # Tooling caches

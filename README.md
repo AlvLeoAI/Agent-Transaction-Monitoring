@@ -134,7 +134,7 @@ uv run --env-file .env python -m evals.run --experiment 1 --prompt v2 --split de
 Add `--confirm` to make the calls. `--max-cost-micro-usd` caps the spend (by default, the
 printed worst-case estimate); the runner stops before a call that could cross the cap and
 keeps every record written so far. Output goes to a timestamped directory under
-`evals/runs/` (git-ignored, except the run directories of Experiments 1, 2 and 3, which are
+`evals/runs/` (git-ignored, except the run directories of Experiments 1 to 4, which are
 committed): one JSONL file per run, `config.json` and `report.md`. Each
 run names the experiment it tests (`--experiment`, required) and cites the committed
 hypotheses document (`--hypotheses`, by default `docs/eval/experiment-hypotheses.md`) at
